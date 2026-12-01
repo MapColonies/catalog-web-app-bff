@@ -47,12 +47,7 @@ const BASEMAP_CLASS_NAMES = new Set([
 const realGetMapping = classGraphqlDecorator.getGraphQLClassMapping;
 classGraphqlDecorator.getGraphQLClassMapping = () => realGetMapping().filter((graphQLClass) => BASEMAP_CLASS_NAMES.has(graphQLClass.name));
 
-Generator.runOrDie(Projects.RASTER, Tasks.GRAPHQL, OUTPUT_PATH, [], [], {
-  // `ProductType` (used by `RasterUniqueness.productType`, see mc-models' `rasterUniquenessModel.ts`)
-  // is already registered by `LayerRasterRecord.productType` in the sibling `GraphQLClass.ts` -
-  // type-graphql hard-fails if the same enum name is registered from two files.
-  skipEnumRegistration: ['ProductType'],
-})
+Generator.runOrDie(Projects.RASTER, Tasks.GRAPHQL, OUTPUT_PATH)
   .then(() => {
     let generated = fs.readFileSync(OUTPUT_PATH, 'utf8');
     generated = generated

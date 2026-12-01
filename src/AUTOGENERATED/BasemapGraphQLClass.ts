@@ -2,7 +2,7 @@
 /* eslint-disable import/exports-last, @typescript-eslint/naming-convention */
 import { InputType, ObjectType, Field, Resolver, registerEnumType, createUnionType, Int } from "type-graphql";
 import { GraphQLScalarType } from "graphql";
-import { ProductType, SourceType, ResourceResolutionStatus } from "@map-colonies/mc-model-types";
+import { SourceType, ResourceResolutionStatus } from "@map-colonies/mc-model-types";
 import { CapabilityType } from "../graphql/capability";
 import { LayerRasterRecord } from "./GraphQLClass";
 import { Domain } from "../graphql/domain";
@@ -21,8 +21,8 @@ export class BasemapThumbnailInput {
 export class RasterUniquenessInput {
     @Field({ nullable: true })
     public productId?: string;
-    @Field((type) => ProductType, { nullable: true })
-    public productType?: ProductType;
+    @Field({ nullable: true })
+    public productType?: string;
 }
 
 @InputType()
@@ -93,8 +93,8 @@ export class BasemapThumbnail {
 export class RasterUniqueness {
     @Field({ nullable: true })
     public productId?: string;
-    @Field((type) => ProductType, { nullable: true })
-    public productType?: ProductType;
+    @Field({ nullable: true })
+    public productType?: string;
 }
 
 @ObjectType()

@@ -82,7 +82,7 @@ describe('Basemap GraphQL schema', () => {
     schema = buildSchemaSync({ resolvers: [BasemapResolver] });
   });
 
-  it('resolves every output source variant by its type and serializes ProductType wire values to GraphQL enum names', async () => {
+  it('resolves every output source variant by its type, passing productType through as a plain string', async () => {
     const result = await graphql({ schema, source: QUERY, contextValue: { requestHeaders: {} } });
 
     expect(result.errors).toBeUndefined();
@@ -98,7 +98,7 @@ describe('Basemap GraphQL schema', () => {
                 type: 'CATALOG_RESOURCE',
                 domain: 'RASTER',
                 status: 'RESOLVED',
-                uniqueness: { productId: 'prod-1', productType: 'ORTHOPHOTO' },
+                uniqueness: { productId: 'prod-1', productType: 'Orthophoto' },
                 layer: { id: 'record-1', productType: 'ORTHOPHOTO' },
                 capabilities: { id: 'prod-1-Orthophoto', format: ['image/jpeg'] },
               },
@@ -110,7 +110,7 @@ describe('Basemap GraphQL schema', () => {
                 type: 'CATALOG_RESOURCE',
                 domain: 'RASTER',
                 status: 'UNRESOLVED',
-                uniqueness: { productId: 'gone', productType: 'ORTHOPHOTO_BEST' },
+                uniqueness: { productId: 'gone', productType: 'OrthophotoBest' },
                 layer: null,
                 capabilities: null,
               },
@@ -136,7 +136,7 @@ describe('Basemap GraphQL schema', () => {
       id: 'l1',
       order: 0,
       opacity: 1,
-      source: { type: 'CATALOG_RESOURCE', domain: 'RASTER', uniqueness: { productId: 'prod-1', productType: 'ORTHOPHOTO' } },
+      source: { type: 'CATALOG_RESOURCE', domain: 'RASTER', uniqueness: { productId: 'prod-1', productType: 'Orthophoto' } },
       ...overrides,
     });
     const data = (layers: Record<string, unknown>[]): Record<string, unknown> => ({
@@ -149,7 +149,7 @@ describe('Basemap GraphQL schema', () => {
 
     beforeEach(() => createBasemap.mockClear());
 
-    it('maps the ProductType enum name to the wire value basemap-management stores and resolves against', async () => {
+    it('forwards productType through as a plain string', async () => {
       const result = await graphql({ schema, source: MUTATION, variableValues: { data: data([layer()]) }, contextValue: { requestHeaders: {} } });
 
       expect(result.errors).toBeUndefined();
@@ -159,13 +159,7 @@ describe('Basemap GraphQL schema', () => {
       ]);
     });
 
-    it.each([
-      [
-        'a ProductType wire value instead of its enum name',
-        layer({ source: { type: 'CATALOG_RESOURCE', domain: 'RASTER', uniqueness: { productType: 'Orthophoto' } } }),
-      ],
-      ['a non-integer order', layer({ order: 1.5 })],
-    ])('rejects %s before reaching the manager', async (_label, invalidLayer) => {
+    it.each([['a non-integer order', layer({ order: 1.5 })]])('rejects %s before reaching the manager', async (_label, invalidLayer) => {
       const result = await graphql({
         schema,
         source: MUTATION,
@@ -178,11 +172,11 @@ describe('Basemap GraphQL schema', () => {
     });
   });
 
-  it('keeps the public basemap type contract (Int fields, ProductType enum, single generated write shape)', () => {
+  it('keeps the public basemap type contract (Int fields, plain string productType, single generated write shape)', () => {
     const print = (name: string): string => printType(schema.getType(name) as GraphQLNamedType);
 
-    expect(print('RasterUniqueness')).toContain('productType: ProductType');
-    expect(print('RasterUniquenessInput')).toContain('productType: ProductType');
+    expect(print('RasterUniqueness')).toContain('productType: String');
+    expect(print('RasterUniquenessInput')).toContain('productType: String');
     expect(print('BasemapLayer')).toContain('order: Int!');
     expect(print('BasemapLayerInput')).toContain('order: Int!');
     expect(print('BasemapThumbnail')).toMatch(/width: Int!\s+height: Int!/);
