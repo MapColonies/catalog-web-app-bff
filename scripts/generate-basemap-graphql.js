@@ -48,10 +48,6 @@ const realGetMapping = classGraphqlDecorator.getGraphQLClassMapping;
 classGraphqlDecorator.getGraphQLClassMapping = () => realGetMapping().filter((graphQLClass) => BASEMAP_CLASS_NAMES.has(graphQLClass.name));
 
 Generator.runOrDie(Projects.RASTER, Tasks.GRAPHQL, OUTPUT_PATH, [], [], {
-  // The generated `${ClassName}Resolver` stubs are never registered by anything here - the real
-  // resolvers are hand-written and individually listed in `graphql/resolvers.ts` - and
-  // `BasemapResolver` would otherwise collide by name with the real `graphql/resolvers/basemap.resolver.ts`.
-  skipResolvers: true,
   // `ProductType` (used by `RasterUniqueness.productType`, see mc-models' `rasterUniquenessModel.ts`)
   // is already registered by `LayerRasterRecord.productType` in the sibling `GraphQLClass.ts` -
   // type-graphql hard-fails if the same enum name is registered from two files.
