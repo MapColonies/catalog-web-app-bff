@@ -11,7 +11,6 @@ import {
   BasemapLayerInput,
   BasemapLayerSourceInput,
   BasemapThumbnail,
-  ImportReview,
   SourceType,
 } from '../../graphql/basemap';
 import { Domain } from '../../graphql/domain';
@@ -108,7 +107,7 @@ export class BasemapManager {
     return { filename, contentBase64 };
   }
 
-  public async validateBasemapImport(fileBase64: string, filename: string, ctx: IContext): Promise<ImportReview> {
+  public async validateBasemapImport(fileBase64: string, filename: string, ctx: IContext): Promise<Basemap> {
     this.logger.info(`[BasemapManager][validateBasemapImport] filename: ${filename}`);
     const buffer = Buffer.from(fileBase64, 'base64');
     const form = new FormData();
@@ -120,7 +119,7 @@ export class BasemapManager {
       { data: form, headers: form.getHeaders() },
       ctx
     );
-    return this.withRepresentableProductTypes(res.data as ImportReview);
+    return this.withRepresentableProductTypes(res.data as Basemap);
   }
 
   public async uploadBasemapThumbnail(thumbnailBase64: string, ctx: IContext): Promise<BasemapThumbnail> {

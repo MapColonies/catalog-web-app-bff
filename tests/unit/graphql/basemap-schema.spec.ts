@@ -194,9 +194,9 @@ describe('Basemap GraphQL schema', () => {
     expect(schema.getType('ImportReviewRoleConflict')).toBeUndefined();
     expect(schema.getType('ImportReviewThumbnail')).toBeUndefined();
     expect(schema.getType('ImportReviewLayer')).toBeUndefined();
-    expect(print('ImportReview')).toContain('thumbnail: BasemapThumbnail');
-    expect(print('ImportReview')).toContain('layers: [BasemapLayer!]!');
-    expect(print('ImportReview')).not.toMatch(/RoleConflict/);
+    expect(schema.getType('ImportReview')).toBeUndefined();
+    expect(print('Basemap')).toContain('thumbnail: BasemapThumbnail!');
+    expect(print('Basemap')).toContain('layers: [BasemapLayer!]!');
   });
 
   it('exposes a dedicated thumbnail-upload mutation returning the hosted reference', () => {
@@ -205,5 +205,13 @@ describe('Basemap GraphQL schema', () => {
 
     expect(uploadField?.type.toString()).toBe('BasemapThumbnail!');
     expect(uploadField?.args.map((arg) => arg.name)).toEqual(['base64']);
+  });
+
+  it('reuses the generated Basemap type for import validation, instead of a separate ImportReview type', () => {
+    const mutationType = schema.getMutationType();
+    const validateField = mutationType?.getFields().validateBasemapImport;
+
+    expect(validateField?.type.toString()).toBe('Basemap!');
+    expect(validateField?.args.map((arg) => arg.name)).toEqual(['filename', 'fileBase64']);
   });
 });

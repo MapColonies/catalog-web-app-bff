@@ -5,7 +5,7 @@ import { BasemapManager } from '../../common/basemap-manager/basemap-manager';
 import { Services } from '../../common/constants';
 import { IContext } from '../../common/interfaces';
 import { extractErrorMessage } from '../../utils';
-import { Basemap, BasemapExportPackage, BasemapInput, BasemapThumbnail, ImportReview } from '../basemap';
+import { Basemap, BasemapExportPackage, BasemapInput, BasemapThumbnail } from '../basemap';
 
 @Resolver()
 export class BasemapResolver {
@@ -87,12 +87,12 @@ export class BasemapResolver {
     }
   }
 
-  @Mutation(() => ImportReview)
+  @Mutation(() => Basemap)
   public async validateBasemapImport(
     @Arg('fileBase64') fileBase64: string,
     @Arg('filename') filename: string,
     @Ctx() ctx: IContext
-  ): Promise<ImportReview> {
+  ): Promise<Basemap> {
     try {
       return await this.basemapManager.validateBasemapImport(fileBase64, filename, ctx);
     } catch (err) {

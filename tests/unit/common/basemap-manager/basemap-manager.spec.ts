@@ -179,10 +179,11 @@ describe('BasemapManager', () => {
     it('is also replaced in the import review', async () => {
       mockedRequestExecutor.mockResolvedValueOnce(
         axiosRes({
+          id: 'DUMMY',
           name: 'imported',
           isCurrent: false,
           isForPreview: false,
-          thumbnail: null,
+          thumbnail: { url: 'data:image/png;base64,xxx', width: 128, height: 128 },
           layers: [catalogLayer('NotARealProductType')],
         })
       );
@@ -447,13 +448,16 @@ describe('BasemapManager', () => {
   });
 
   describe('validateBasemapImport', () => {
-    it('forwards the decoded file as multipart/form-data, with no thumbnail when the package has none', async () => {
-      mockedRequestExecutor.mockResolvedValueOnce(axiosRes({ name: 'imported', isCurrent: false, isForPreview: false, thumbnail: null, layers: [] }));
+    it('forwards the decoded file as multipart/form-data and passes through the reviewed Basemap as-is', async () => {
+      const previewThumbnail = { url: `data:image/png;base64,${VALID_PNG_THUMBNAIL_BASE64}`, width: 128, height: 128 };
+      mockedRequestExecutor.mockResolvedValueOnce(
+        axiosRes({ id: 'DUMMY', name: 'imported', isCurrent: false, isForPreview: false, thumbnail: previewThumbnail, layers: [] })
+      );
 
       const fileBase64 = Buffer.from('zip-bytes').toString('base64');
       const result = await manager.validateBasemapImport(fileBase64, 'package.zip', CTX);
 
-      expect(result).toEqual({ name: 'imported', isCurrent: false, isForPreview: false, thumbnail: null, layers: [] });
+      expect(result).toEqual({ id: 'DUMMY', name: 'imported', isCurrent: false, isForPreview: false, thumbnail: previewThumbnail, layers: [] });
       expect(mockedRequestExecutor).toHaveBeenCalledTimes(1);
       const call = mockedRequestExecutor.mock.calls[0];
       expect(call[0].url).toBe('http://basemap-api/basemaps/import/validate');
@@ -464,7 +468,7 @@ describe('BasemapManager', () => {
     it('passes the preview thumbnail through as-is (data URL), without uploading or hosting anything', async () => {
       const previewThumbnail = { url: `data:image/png;base64,${VALID_PNG_THUMBNAIL_BASE64}`, width: 128, height: 128 };
       mockedRequestExecutor.mockResolvedValueOnce(
-        axiosRes({ name: 'imported', isCurrent: false, isForPreview: false, thumbnail: previewThumbnail, layers: [] })
+        axiosRes({ id: 'DUMMY', name: 'imported', isCurrent: false, isForPreview: false, thumbnail: previewThumbnail, layers: [] })
       );
 
       const result = await manager.validateBasemapImport(Buffer.from('zip').toString('base64'), 'package.zip', CTX);
