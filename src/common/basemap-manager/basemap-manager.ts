@@ -1,22 +1,19 @@
 import { randomUUID } from 'node:crypto';
 import FormData from 'form-data';
 import { inject, singleton } from 'tsyringe';
-import {
-  type BasemapLayerInput as RestBasemapLayerInput,
-  type BasemapThumbnail,
-  type BasemapWriteInput as RestBasemapWriteInput,
-} from '@map-colonies/app-shared';
+import { type BasemapLayerInput as RestBasemapLayerInput, type BasemapWriteInput as RestBasemapWriteInput } from '@map-colonies/app-shared';
 import { Logger } from '@map-colonies/js-logger';
 import { ProductType, Domain as RestDomain } from '@map-colonies/types';
 import {
   Basemap,
   BasemapExportPackage,
+  BasemapInput,
+  BasemapLayer,
   BasemapLayerInput,
   BasemapLayerSourceInput,
-  CreateBasemapInput,
+  BasemapThumbnail,
   ImportReview,
   SourceType,
-  UpdateBasemapInput,
 } from '../../graphql/basemap';
 import { Domain } from '../../graphql/domain';
 import { requestExecutor, stringifyObject } from '../../utils';
@@ -28,6 +25,22 @@ type RestLayerSource = RestBasemapLayerInput['source'];
 
 interface ILayersHolder {
   layers: { id: string; source: unknown }[];
+}
+
+interface IRestImportPreviewThumbnail {
+  included: boolean;
+  width?: number;
+  height?: number;
+  mimeType?: string;
+  dataBase64?: string;
+}
+
+interface IRestImportPreview {
+  name: string;
+  isCurrent: boolean;
+  isForPreview: boolean;
+  thumbnail: IRestImportPreviewThumbnail;
+  layers: BasemapLayer[];
 }
 
 const KNOWN_PRODUCT_TYPES = new Set<string>(Object.values(ProductType));
@@ -69,21 +82,16 @@ export class BasemapManager {
     return this.withRepresentableProductTypes(res.data as Basemap);
   }
 
-  public async createBasemap(input: CreateBasemapInput, ctx: IContext): Promise<Basemap> {
+  public async createBasemap(input: BasemapInput, ctx: IContext): Promise<Basemap> {
     this.logger.info(`[BasemapManager][createBasemap] ${stringifyObject({ name: input.name })}`);
-    const thumbnail = await this.uploadThumbnail(input.thumbnailBase64, ctx);
-    const body = this.toRestWriteInput(input, thumbnail);
+    const body = this.toRestWriteInput(input);
     const res = await requestExecutor({ url: `${this.service.url}/basemaps`, exposureType: this.service.exposureType }, 'POST', { data: body }, ctx);
     return this.withRepresentableProductTypes(res.data as Basemap);
   }
 
-  public async updateBasemap(id: string, input: UpdateBasemapInput, ctx: IContext): Promise<Basemap> {
+  public async updateBasemap(id: string, input: BasemapInput, ctx: IContext): Promise<Basemap> {
     this.logger.info(`[BasemapManager][updateBasemap] id: ${id}, ${stringifyObject({ name: input.name })}`);
-    const thumbnail =
-      input.thumbnailBase64 !== undefined
-        ? await this.uploadThumbnail(input.thumbnailBase64, ctx)
-        : ((await this.getBasemap(id, ctx)).thumbnail as BasemapThumbnail);
-    const body = this.toRestWriteInput(input, thumbnail);
+    const body = this.toRestWriteInput(input);
     const res = await requestExecutor(
       { url: `${this.service.url}/basemaps/${encodeURIComponent(id)}`, exposureType: this.service.exposureType },
       'PUT',
@@ -129,11 +137,25 @@ export class BasemapManager {
       { data: form, headers: form.getHeaders() },
       ctx
     );
-    return this.withRepresentableProductTypes(res.data as ImportReview);
+    const restReview = res.data as IRestImportPreview;
+    const thumbnail = restReview.thumbnail.included
+      ? await this.uploadThumbnailBytes(Buffer.from(restReview.thumbnail.dataBase64 as string, 'base64'), ctx)
+      : undefined;
+
+    return this.withRepresentableProductTypes({
+      name: restReview.name,
+      isCurrent: restReview.isCurrent,
+      isForPreview: restReview.isForPreview,
+      thumbnail,
+      layers: restReview.layers,
+    });
   }
 
-  private async uploadThumbnail(thumbnailBase64: string, ctx: IContext): Promise<BasemapThumbnail> {
-    const buffer = Buffer.from(thumbnailBase64, 'base64');
+  public async uploadBasemapThumbnail(thumbnailBase64: string, ctx: IContext): Promise<BasemapThumbnail> {
+    return this.uploadThumbnailBytes(Buffer.from(thumbnailBase64, 'base64'), ctx);
+  }
+
+  private async uploadThumbnailBytes(buffer: Buffer, ctx: IContext): Promise<BasemapThumbnail> {
     if (buffer.length > this.thumbnailMaxSizeBytes) {
       throw new Error(`the thumbnail exceeds the maximum allowed size of ${this.thumbnailMaxSizeBytes} bytes`);
     }
@@ -166,16 +188,14 @@ export class BasemapManager {
     };
   }
 
-  private toRestWriteInput(input: CreateBasemapInput | UpdateBasemapInput, thumbnail: BasemapThumbnail): RestBasemapWriteInput {
-    const candidate: RestBasemapWriteInput = {
+  private toRestWriteInput(input: BasemapInput): RestBasemapWriteInput {
+    return {
       name: input.name,
-      thumbnail,
+      thumbnail: input.thumbnail as RestBasemapWriteInput['thumbnail'],
       isCurrent: input.isCurrent,
       isForPreview: input.isForPreview,
       layers: input.layers.map((layer) => this.toRestLayer(layer)),
     };
-
-    return candidate;
   }
 
   private toRestLayer(layer: BasemapLayerInput): RestBasemapLayerInput {

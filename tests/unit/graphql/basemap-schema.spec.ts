@@ -131,7 +131,7 @@ describe('Basemap GraphQL schema', () => {
   });
 
   describe('createBasemap input', () => {
-    const MUTATION = `mutation create($data: CreateBasemapInput!) { createBasemap(data: $data) { id } }`;
+    const MUTATION = `mutation create($data: BasemapInput!) { createBasemap(data: $data) { id } }`;
     const layer = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
       id: 'l1',
       order: 0,
@@ -144,8 +144,7 @@ describe('Basemap GraphQL schema', () => {
       isCurrent: false,
       isForPreview: false,
       layers,
-      thumbnailBase64: 'AAAA',
-      thumbnailContentType: 'image/png',
+      thumbnail: { url: 'http://blob/thumb.png', width: 128, height: 128 },
     });
 
     beforeEach(() => createBasemap.mockClear());
@@ -179,7 +178,7 @@ describe('Basemap GraphQL schema', () => {
     });
   });
 
-  it('keeps the public basemap type contract (Int fields, ProductType enum, no generated-only types)', () => {
+  it('keeps the public basemap type contract (Int fields, ProductType enum, single generated write shape)', () => {
     const print = (name: string): string => printType(schema.getType(name) as GraphQLNamedType);
 
     expect(print('RasterUniqueness')).toContain('productType: ProductType');
@@ -187,9 +186,24 @@ describe('Basemap GraphQL schema', () => {
     expect(print('BasemapLayer')).toContain('order: Int!');
     expect(print('BasemapLayerInput')).toContain('order: Int!');
     expect(print('BasemapThumbnail')).toMatch(/width: Int!\s+height: Int!/);
-    expect(print('ImportReviewLayer')).toContain('order: Int!');
+    expect(print('BasemapThumbnailInput')).toMatch(/width: Int!\s+height: Int!/);
     expect(print('ResourceResolutionStatus')).toMatch(/RESOLVED\s+UNRESOLVED/);
-    expect(schema.getType('BasemapInput')).toBeUndefined();
-    expect(schema.getType('BasemapThumbnailInput')).toBeUndefined();
+    expect(print('BasemapInput')).toContain('thumbnail: BasemapThumbnailInput!');
+    expect(schema.getType('CreateBasemapInput')).toBeUndefined();
+    expect(schema.getType('UpdateBasemapInput')).toBeUndefined();
+    expect(schema.getType('ImportReviewRoleConflict')).toBeUndefined();
+    expect(schema.getType('ImportReviewThumbnail')).toBeUndefined();
+    expect(schema.getType('ImportReviewLayer')).toBeUndefined();
+    expect(print('ImportReview')).toContain('thumbnail: BasemapThumbnail');
+    expect(print('ImportReview')).toContain('layers: [BasemapLayer!]!');
+    expect(print('ImportReview')).not.toMatch(/RoleConflict/);
+  });
+
+  it('exposes a dedicated thumbnail-upload mutation returning the hosted reference', () => {
+    const mutationType = schema.getMutationType();
+    const uploadField = mutationType?.getFields().uploadBasemapThumbnail;
+
+    expect(uploadField?.type.toString()).toBe('BasemapThumbnail!');
+    expect(uploadField?.args.map((arg) => arg.name)).toEqual(['base64']);
   });
 });

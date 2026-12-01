@@ -8,6 +8,16 @@ import { LayerRasterRecord } from "./GraphQLClass";
 import { Domain } from "../graphql/domain";
 
 @InputType()
+export class BasemapThumbnailInput {
+    @Field({ nullable: false })
+    public url: string;
+    @Field((type) => Int, { nullable: false })
+    public width: number;
+    @Field((type) => Int, { nullable: false })
+    public height: number;
+}
+
+@InputType()
 export class RasterUniquenessInput {
     @Field({ nullable: true })
     public productId?: string;
@@ -53,6 +63,20 @@ export class BasemapLayerInput {
     public shouldBeUsedInModelDraping?: boolean;
     @Field((type) => BasemapLayerSourceInput, { nullable: false })
     public source: BasemapLayerSourceInput;
+}
+
+@InputType()
+export class BasemapInput {
+    @Field({ nullable: false })
+    public name: string;
+    @Field((type) => BasemapThumbnailInput, { nullable: false })
+    public thumbnail: BasemapThumbnailInput;
+    @Field({ nullable: false })
+    public isCurrent: boolean;
+    @Field({ nullable: false })
+    public isForPreview: boolean;
+    @Field((type) => [BasemapLayerInput], { nullable: false })
+    public layers: BasemapLayerInput[];
 }
 
 @ObjectType()

@@ -5,7 +5,7 @@ import { BasemapManager } from '../../common/basemap-manager/basemap-manager';
 import { Services } from '../../common/constants';
 import { IContext } from '../../common/interfaces';
 import { extractErrorMessage } from '../../utils';
-import { Basemap, BasemapExportPackage, CreateBasemapInput, ImportReview, UpdateBasemapInput } from '../basemap';
+import { Basemap, BasemapExportPackage, BasemapInput, BasemapThumbnail, ImportReview } from '../basemap';
 
 @Resolver()
 export class BasemapResolver {
@@ -38,7 +38,7 @@ export class BasemapResolver {
   }
 
   @Mutation(() => Basemap)
-  public async createBasemap(@Arg('data') data: CreateBasemapInput, @Ctx() ctx: IContext): Promise<Basemap> {
+  public async createBasemap(@Arg('data') data: BasemapInput, @Ctx() ctx: IContext): Promise<Basemap> {
     try {
       return await this.basemapManager.createBasemap(data, ctx);
     } catch (err) {
@@ -48,11 +48,21 @@ export class BasemapResolver {
   }
 
   @Mutation(() => Basemap)
-  public async updateBasemap(@Arg('id') id: string, @Arg('data') data: UpdateBasemapInput, @Ctx() ctx: IContext): Promise<Basemap> {
+  public async updateBasemap(@Arg('id') id: string, @Arg('data') data: BasemapInput, @Ctx() ctx: IContext): Promise<Basemap> {
     try {
       return await this.basemapManager.updateBasemap(id, data, ctx);
     } catch (err) {
       this.logger.error(`[BasemapManager][updateBasemap][ERROR] ${extractErrorMessage(err)}`);
+      throw err;
+    }
+  }
+
+  @Mutation(() => BasemapThumbnail)
+  public async uploadBasemapThumbnail(@Arg('base64') base64: string, @Ctx() ctx: IContext): Promise<BasemapThumbnail> {
+    try {
+      return await this.basemapManager.uploadBasemapThumbnail(base64, ctx);
+    } catch (err) {
+      this.logger.error(`[BasemapManager][uploadBasemapThumbnail][ERROR] ${extractErrorMessage(err)}`);
       throw err;
     }
   }
