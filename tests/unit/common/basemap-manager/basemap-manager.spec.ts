@@ -182,7 +182,7 @@ describe('BasemapManager', () => {
           name: 'imported',
           isCurrent: false,
           isForPreview: false,
-          thumbnail: { included: false },
+          thumbnail: null,
           layers: [catalogLayer('NotARealProductType')],
         })
       );
@@ -447,15 +447,13 @@ describe('BasemapManager', () => {
   });
 
   describe('validateBasemapImport', () => {
-    it('forwards the decoded file as multipart/form-data, with no thumbnail when none was included', async () => {
-      mockedRequestExecutor.mockResolvedValueOnce(
-        axiosRes({ name: 'imported', isCurrent: false, isForPreview: false, thumbnail: { included: false }, layers: [] })
-      );
+    it('forwards the decoded file as multipart/form-data, with no thumbnail when the package has none', async () => {
+      mockedRequestExecutor.mockResolvedValueOnce(axiosRes({ name: 'imported', isCurrent: false, isForPreview: false, thumbnail: null, layers: [] }));
 
       const fileBase64 = Buffer.from('zip-bytes').toString('base64');
       const result = await manager.validateBasemapImport(fileBase64, 'package.zip', CTX);
 
-      expect(result).toEqual({ name: 'imported', isCurrent: false, isForPreview: false, thumbnail: undefined, layers: [] });
+      expect(result).toEqual({ name: 'imported', isCurrent: false, isForPreview: false, thumbnail: null, layers: [] });
       expect(mockedRequestExecutor).toHaveBeenCalledTimes(1);
       const call = mockedRequestExecutor.mock.calls[0];
       expect(call[0].url).toBe('http://basemap-api/basemaps/import/validate');
@@ -463,28 +461,17 @@ describe('BasemapManager', () => {
       expect(call[2].headers).toBeDefined();
     });
 
-    it('hosts an included thumbnail preview via data-service and returns its reference', async () => {
-      mockedRequestExecutor
-        .mockResolvedValueOnce(
-          axiosRes({
-            name: 'imported',
-            isCurrent: false,
-            isForPreview: false,
-            thumbnail: { included: true, width: 128, height: 128, mimeType: 'image/png', dataBase64: VALID_PNG_THUMBNAIL_BASE64 },
-            layers: [],
-          })
-        )
-        .mockResolvedValueOnce(axiosRes('ok'));
+    it('passes the preview thumbnail through as-is (data URL), without uploading or hosting anything', async () => {
+      const previewThumbnail = { url: `data:image/png;base64,${VALID_PNG_THUMBNAIL_BASE64}`, width: 128, height: 128 };
+      mockedRequestExecutor.mockResolvedValueOnce(
+        axiosRes({ name: 'imported', isCurrent: false, isForPreview: false, thumbnail: previewThumbnail, layers: [] })
+      );
 
       const result = await manager.validateBasemapImport(Buffer.from('zip').toString('base64'), 'package.zip', CTX);
 
-      expect(mockedRequestExecutor).toHaveBeenCalledTimes(2);
-      const [validateCall, uploadCall] = mockedRequestExecutor.mock.calls;
-      expect(validateCall[0].url).toBe('http://basemap-api/basemaps/import/validate');
-      expect(uploadCall[0].url).toBe('http://data-service/pvc/upload?path=basemaps%2Fthumbnails');
-      expect(result.thumbnail?.url).toMatch(/^http:\/\/data-service\/pvc\/files\/basemaps\/thumbnails\/[^/]+\.png$/);
-      expect(result.thumbnail?.width).toBe(128);
-      expect(result.thumbnail?.height).toBe(128);
+      expect(mockedRequestExecutor).toHaveBeenCalledTimes(1);
+      expect(mockedRequestExecutor.mock.calls[0][0].url).toBe('http://basemap-api/basemaps/import/validate');
+      expect(result.thumbnail).toEqual(previewThumbnail);
     });
 
     it('propagates upstream validation errors', async () => {

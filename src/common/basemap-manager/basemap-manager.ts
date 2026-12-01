@@ -8,7 +8,6 @@ import {
   Basemap,
   BasemapExportPackage,
   BasemapInput,
-  BasemapLayer,
   BasemapLayerInput,
   BasemapLayerSourceInput,
   BasemapThumbnail,
@@ -25,22 +24,6 @@ type RestLayerSource = RestBasemapLayerInput['source'];
 
 interface ILayersHolder {
   layers: { id: string; source: unknown }[];
-}
-
-interface IRestImportPreviewThumbnail {
-  included: boolean;
-  width?: number;
-  height?: number;
-  mimeType?: string;
-  dataBase64?: string;
-}
-
-interface IRestImportPreview {
-  name: string;
-  isCurrent: boolean;
-  isForPreview: boolean;
-  thumbnail: IRestImportPreviewThumbnail;
-  layers: BasemapLayer[];
 }
 
 const KNOWN_PRODUCT_TYPES = new Set<string>(Object.values(ProductType));
@@ -137,18 +120,7 @@ export class BasemapManager {
       { data: form, headers: form.getHeaders() },
       ctx
     );
-    const restReview = res.data as IRestImportPreview;
-    const thumbnail = restReview.thumbnail.included
-      ? await this.uploadThumbnailBytes(Buffer.from(restReview.thumbnail.dataBase64 as string, 'base64'), ctx)
-      : undefined;
-
-    return this.withRepresentableProductTypes({
-      name: restReview.name,
-      isCurrent: restReview.isCurrent,
-      isForPreview: restReview.isForPreview,
-      thumbnail,
-      layers: restReview.layers,
-    });
+    return this.withRepresentableProductTypes(res.data as ImportReview);
   }
 
   public async uploadBasemapThumbnail(thumbnailBase64: string, ctx: IContext): Promise<BasemapThumbnail> {
