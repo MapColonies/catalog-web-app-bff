@@ -175,7 +175,7 @@ export class BasemapManager {
   private toRestWriteInput(input: BasemapInput): RestBasemapWriteInput {
     return {
       name: input.name,
-      thumbnail: input.thumbnail as RestBasemapWriteInput['thumbnail'],
+      thumbnail: input.thumbnail,
       isCurrent: input.isCurrent,
       isForPreview: input.isForPreview,
       layers: input.layers.map((layer) => this.toRestLayer(layer)),
@@ -234,15 +234,14 @@ export class BasemapManager {
         const source = layer.source as { type?: unknown; uniqueness?: { productType?: string | null } };
         const productType = source.uniqueness?.productType;
         if (
-          source.type !== SourceType.CATALOG_RESOURCE ||
-          productType === undefined ||
-          productType === null ||
-          KNOWN_PRODUCT_TYPES.has(productType)
+          source.type === SourceType.CATALOG_RESOURCE &&
+          productType !== undefined &&
+          productType !== null &&
+          !KNOWN_PRODUCT_TYPES.has(productType)
         ) {
-          return layer;
+          this.logger.warn(`[BasemapManager] layer "${layer.id}" has an unknown productType "${productType}"`);
         }
-        this.logger.warn(`[BasemapManager] layer "${layer.id}" has an unknown productType "${productType}" - returned as null`);
-        return { ...layer, source: { ...source, uniqueness: { ...source.uniqueness, productType: null } } };
+        return layer;
       }),
     };
   }

@@ -1,11 +1,21 @@
 /* eslint-disable @typescript-eslint/naming-convention -- __typename is dictated by GraphQL */
 import 'reflect-metadata';
+import { AxiosResponse } from 'axios';
 import { graphql, GraphQLNamedType, GraphQLSchema, printType } from 'graphql';
 import { buildSchemaSync } from 'type-graphql';
 import { container } from 'tsyringe';
 import { BasemapManager } from '../../../src/common/basemap-manager/basemap-manager';
 import { Services } from '../../../src/common/constants';
+import { IConfig } from '../../../src/common/interfaces';
 import { BasemapResolver } from '../../../src/graphql/resolvers/basemap.resolver';
+import { requestExecutor } from '../../../src/utils';
+
+jest.mock('../../../src/utils', () => ({
+  ...jest.requireActual('../../../src/utils'),
+  requestExecutor: jest.fn(),
+}));
+
+const mockedRequestExecutor = requestExecutor as unknown as jest.Mock<Promise<AxiosResponse>>;
 
 const REST_BASEMAP = {
   id: 'b1',
@@ -73,12 +83,11 @@ describe('Basemap GraphQL schema', () => {
   let schema: GraphQLSchema;
 
   const createBasemap = jest.fn().mockResolvedValue(REST_BASEMAP);
+  const getBasemaps = jest.fn().mockResolvedValue([REST_BASEMAP]);
 
   beforeAll(() => {
     container.register(Services.LOGGER, { useValue: { info: jest.fn(), error: jest.fn(), debug: jest.fn(), warn: jest.fn() } });
-    container.register(BasemapManager, {
-      useValue: { getBasemaps: jest.fn().mockResolvedValue([REST_BASEMAP]), createBasemap } as unknown as BasemapManager,
-    });
+    container.register(BasemapManager, { useValue: { getBasemaps, createBasemap } as unknown as BasemapManager });
     schema = buildSchemaSync({ resolvers: [BasemapResolver] });
   });
 
@@ -207,5 +216,44 @@ describe('Basemap GraphQL schema', () => {
 
     expect(validateField?.type.toString()).toBe('Basemap!');
     expect(validateField?.args.map((arg) => arg.name)).toEqual(['filename', 'fileBase64']);
+  });
+
+  describe('unrecognized productType through a real BasemapManager and a real graphql() execution', () => {
+    const mockConfig = { get: () => ({ url: 'http://basemap-api', exposureType: 'SERVICE' }) } as unknown as IConfig;
+
+    afterAll(() => {
+      container.register(BasemapManager, {
+        useValue: { getBasemaps, createBasemap } as unknown as BasemapManager,
+      });
+    });
+
+    it('is forwarded as-is, with no GraphQL errors, alongside a warning log', async () => {
+      const warn = jest.fn();
+      const mockLogger = { info: jest.fn(), error: jest.fn(), debug: jest.fn(), warn };
+      container.register(Services.LOGGER, { useValue: mockLogger });
+      container.register(BasemapManager, { useValue: new BasemapManager(mockConfig, mockLogger as never) });
+      const realManagerSchema = buildSchemaSync({ resolvers: [BasemapResolver] });
+      const unrecognizedLayerSource = {
+        type: 'CATALOG_RESOURCE',
+        domain: 'RASTER',
+        status: 'UNRESOLVED',
+        uniqueness: { productId: 'p', productType: 'NotARealProductType' },
+        layer: null,
+        capabilities: null,
+      };
+      mockedRequestExecutor.mockResolvedValueOnce({
+        data: [{ id: 'b1', name: 'b', layers: [{ id: 'l1', order: 0, opacity: 1, source: unrecognizedLayerSource }] }],
+      } as AxiosResponse);
+
+      const result = await graphql({
+        schema: realManagerSchema,
+        source: '{ basemaps { id layers { source { ... on CatalogResourceSource { uniqueness { productType } } } } } }',
+        contextValue: { requestHeaders: {} },
+      });
+
+      expect(result.errors).toBeUndefined();
+      expect(result.data).toEqual({ basemaps: [{ id: 'b1', layers: [{ source: { uniqueness: { productType: 'NotARealProductType' } } }] }] });
+      expect(warn).toHaveBeenCalledTimes(1);
+    });
   });
 });

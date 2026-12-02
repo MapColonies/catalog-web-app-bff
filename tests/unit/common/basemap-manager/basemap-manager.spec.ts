@@ -154,7 +154,7 @@ describe('BasemapManager', () => {
       source: { type: SourceType.EXTERNAL, status: ResourceResolutionStatus.RESOLVED, details: { protocol: 'XYZ', name: 'n', url: 'u' } },
     };
 
-    it('is replaced by null (GraphQL cannot serialize it) while known values, nulls and external layers are untouched', async () => {
+    it('is passed through unchanged (productType is a plain non-nullable string, not a GraphQL enum) while being logged, leaving known values, nulls and external layers untouched', async () => {
       const basemap = {
         id: '1',
         name: 'b',
@@ -164,19 +164,19 @@ describe('BasemapManager', () => {
 
       const result = await manager.getBasemap('1', CTX);
 
-      expect(result.layers).toEqual([catalogLayer(null), catalogLayer('Orthophoto'), catalogLayer(null), externalLayer]);
+      expect(result.layers).toEqual(basemap.layers);
       expect(mockLogger.warn).toHaveBeenCalledTimes(1);
     });
 
-    it('is also replaced in the list', async () => {
+    it('is also logged (unchanged) in the list', async () => {
       mockedRequestExecutor.mockResolvedValueOnce(axiosRes([{ id: '1', name: 'b', layers: [catalogLayer('NotARealProductType')] }]));
 
       const [basemap] = await manager.getBasemaps(CTX);
 
-      expect(basemap.layers).toEqual([catalogLayer(null)]);
+      expect(basemap.layers).toEqual([catalogLayer('NotARealProductType')]);
     });
 
-    it('is also replaced in the import review', async () => {
+    it('is also logged (unchanged) in the import review', async () => {
       mockedRequestExecutor.mockResolvedValueOnce(
         axiosRes({
           id: 'DUMMY',
@@ -190,7 +190,7 @@ describe('BasemapManager', () => {
 
       const review = await manager.validateBasemapImport(Buffer.from('zip').toString('base64'), 'package.zip', CTX);
 
-      expect(review.layers).toEqual([catalogLayer(null)]);
+      expect(review.layers).toEqual([catalogLayer('NotARealProductType')]);
     });
   });
 
