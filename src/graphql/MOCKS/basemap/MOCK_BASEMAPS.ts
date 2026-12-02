@@ -865,8 +865,6 @@ export const MOCK_BASEMAPS = [
     name: 'OpenStreetMap',
     thumbnail: {
       url: 'https://placehold.co/128x128?text=OSM',
-      width: 128,
-      height: 128,
     },
     isCurrent: true,
     isForPreview: false,
@@ -924,8 +922,6 @@ export const MOCK_BASEMAPS = [
     name: 'Satellite',
     thumbnail: {
       url: 'https://placehold.co/128x128?text=Satellite',
-      width: 128,
-      height: 128,
     },
     isCurrent: false,
     isForPreview: false,
@@ -951,8 +947,6 @@ export const MOCK_BASEMAPS = [
     name: 'Hybrid',
     thumbnail: {
       url: 'https://placehold.co/128x128?text=Hybrid',
-      width: 128,
-      height: 128,
     },
     isCurrent: false,
     isForPreview: false,
@@ -991,8 +985,6 @@ export const MOCK_BASEMAPS = [
     name: 'Terrain',
     thumbnail: {
       url: 'https://placehold.co/128x128?text=Terrain',
-      width: 128,
-      height: 128,
     },
     isCurrent: false,
     isForPreview: false,
@@ -1019,8 +1011,6 @@ export const MOCK_BASEMAPS = [
     name: 'Light Gray',
     thumbnail: {
       url: 'https://placehold.co/128x128?text=Light',
-      width: 128,
-      height: 128,
     },
     isCurrent: false,
     isForPreview: false,
@@ -1047,8 +1037,6 @@ export const MOCK_BASEMAPS = [
     name: 'Dark Gray',
     thumbnail: {
       url: 'https://placehold.co/128x128?text=Dark',
-      width: 128,
-      height: 128,
     },
     isCurrent: false,
     isForPreview: false,
@@ -1075,8 +1063,6 @@ export const MOCK_BASEMAPS = [
     name: 'Streets',
     thumbnail: {
       url: 'https://placehold.co/128x128?text=Streets',
-      width: 128,
-      height: 128,
     },
     isCurrent: false,
     isForPreview: false,
@@ -1103,8 +1089,6 @@ export const MOCK_BASEMAPS = [
     name: 'World Imagery',
     thumbnail: {
       url: 'https://placehold.co/128x128?text=Imagery',
-      width: 128,
-      height: 128,
     },
     isCurrent: false,
     isForPreview: false,
@@ -1132,8 +1116,6 @@ export const MOCK_BASEMAPS = [
     name: 'Topographic Overlay',
     thumbnail: {
       url: 'https://placehold.co/128x128?text=Topo',
-      width: 128,
-      height: 128,
     },
     isCurrent: false,
     isForPreview: true,
@@ -1172,8 +1154,6 @@ export const MOCK_BASEMAPS = [
     name: 'Elevation',
     thumbnail: {
       url: 'https://placehold.co/128x128?text=Elevation',
-      width: 128,
-      height: 128,
     },
     isCurrent: false,
     isForPreview: false,
@@ -1199,8 +1179,6 @@ export const MOCK_BASEMAPS = [
     name: 'Aerial with Labels',
     thumbnail: {
       url: 'https://placehold.co/128x128?text=Aerial',
-      width: 128,
-      height: 128,
     },
     isCurrent: false,
     isForPreview: false,
@@ -1240,8 +1218,6 @@ export const MOCK_BASEMAPS = [
     name: 'National Geographic',
     thumbnail: {
       url: 'https://placehold.co/128x128?text=NatGeo',
-      width: 128,
-      height: 128,
     },
     isCurrent: false,
     isForPreview: false,
@@ -1267,8 +1243,6 @@ export const MOCK_BASEMAPS = [
     name: 'WMTS Sample',
     thumbnail: {
       url: 'https://placehold.co/128x128?text=WMTS_LAYER',
-      width: 128,
-      height: 128,
     },
     isCurrent: false,
     isForPreview: false,
@@ -1300,8 +1274,6 @@ export const MOCK_BASEMAPS = [
     name: 'Custom Raster Composite',
     thumbnail: {
       url: 'https://placehold.co/128x128?text=Composite',
-      width: 128,
-      height: 128,
     },
     isCurrent: false,
     isForPreview: false,
@@ -1354,8 +1326,6 @@ export const MOCK_BASEMAPS = [
     name: 'Minimal Preview',
     thumbnail: {
       url: 'https://placehold.co/128x128?text=Preview',
-      width: 128,
-      height: 128,
     },
     isCurrent: false,
     isForPreview: false,

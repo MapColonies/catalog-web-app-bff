@@ -152,9 +152,7 @@ describe('BasemapManager', () => {
     };
 
     it('uploads the thumbnail first, then creates the basemap with the returned thumbnail reference', async () => {
-      mockedRequestExecutor
-        .mockResolvedValueOnce(axiosRes({ url: 'http://blob/thumb.png', width: 128, height: 128 }))
-        .mockResolvedValueOnce(axiosRes(SAMPLE_BASEMAP));
+      mockedRequestExecutor.mockResolvedValueOnce(axiosRes({ url: 'http://blob/thumb.png' })).mockResolvedValueOnce(axiosRes(SAMPLE_BASEMAP));
 
       const result = await manager.createBasemap(input, CTX);
 
@@ -168,7 +166,7 @@ describe('BasemapManager', () => {
       expect(createCall[0].url).toBe('http://basemap-api/basemaps');
       expect(createCall[1]).toBe('POST');
       const body = createCall[2].data as { thumbnail: unknown; layers: unknown[] };
-      expect(body.thumbnail).toEqual({ url: 'http://blob/thumb.png', width: 128, height: 128 });
+      expect(body.thumbnail).toEqual({ url: 'http://blob/thumb.png' });
       expect(body.layers).toEqual([
         {
           id: 'layer-1',
@@ -195,7 +193,7 @@ describe('BasemapManager', () => {
       ],
       ['a missing uniqueness', { type: SourceType.CATALOG_RESOURCE, domain: Domain.RASTER }, /missing uniqueness/],
     ])('rejects a CATALOG_RESOURCE layer with %s before calling the basemap API', async (_label, source, expectedError) => {
-      mockedRequestExecutor.mockResolvedValueOnce(axiosRes({ url: 'http://blob/thumb.png', width: 128, height: 128 }));
+      mockedRequestExecutor.mockResolvedValueOnce(axiosRes({ url: 'http://blob/thumb.png' }));
       const badInput = { ...input, layers: [{ id: 'l', order: 0, opacity: 1, source }] } as CreateBasemapInput;
 
       await expect(manager.createBasemap(badInput, CTX)).rejects.toThrow(expectedError);
@@ -206,7 +204,7 @@ describe('BasemapManager', () => {
     //   ['an out-of-range opacity', { ...SAMPLE_LAYERS[0], opacity: 1.5 }, /opacity/],
     //   ['a negative order', { ...SAMPLE_LAYERS[0], order: -1 }, /order/],
     // ])('rejects a layer with %s before calling the basemap API (shared schema, not the per-source checks)', async (_label, layer, expectedError) => {
-    //   mockedRequestExecutor.mockResolvedValueOnce(axiosRes({ url: 'http://blob/thumb.png', width: 128, height: 128 }));
+    //   mockedRequestExecutor.mockResolvedValueOnce(axiosRes({ url: 'http://blob/thumb.png' }));
     //   const badInput = { ...input, layers: [layer] };
 
     //   await expect(manager.createBasemap(badInput, CTX)).rejects.toThrow(expectedError);
@@ -214,17 +212,15 @@ describe('BasemapManager', () => {
     // });
 
     // it('rejects an empty name before calling the basemap API', async () => {
-    //   mockedRequestExecutor.mockResolvedValueOnce(axiosRes({ url: 'http://blob/thumb.png', width: 128, height: 128 }));
+    //   mockedRequestExecutor.mockResolvedValueOnce(axiosRes({ url: 'http://blob/thumb.png' }));
     //   const badInput = { ...input, name: '   ' };
 
     //   await expect(manager.createBasemap(badInput, CTX)).rejects.toThrow(/name/);
     //   expect(mockedRequestExecutor).toHaveBeenCalledTimes(1);
     // });
 
-    it('forwards an incomplete uniqueness as-is - the basemap service stores it and returns the layer as UNRESOLVED', async () => {
-      mockedRequestExecutor
-        .mockResolvedValueOnce(axiosRes({ url: 'http://blob/thumb.png', width: 128, height: 128 }))
-        .mockResolvedValueOnce(axiosRes(SAMPLE_BASEMAP));
+    it('forwards an unrecognized uniqueness as-is - the basemap service stores it and returns the layer as UNRESOLVED', async () => {
+      mockedRequestExecutor.mockResolvedValueOnce(axiosRes({ url: 'http://blob/thumb.png' })).mockResolvedValueOnce(axiosRes(SAMPLE_BASEMAP));
       const partial: CreateBasemapInput = {
         ...input,
         layers: [
@@ -232,7 +228,11 @@ describe('BasemapManager', () => {
             id: 'l',
             order: 0,
             opacity: 1,
-            source: { type: SourceType.CATALOG_RESOURCE, domain: Domain.RASTER, uniqueness: { productId: undefined } },
+            source: {
+              type: SourceType.CATALOG_RESOURCE,
+              domain: Domain.RASTER,
+              uniqueness: { productId: 'unknown-product', productType: 'Unknown' },
+            },
           },
         ],
       };
@@ -243,7 +243,7 @@ describe('BasemapManager', () => {
       expect(body.layers[0].source).toEqual({
         type: 'CATALOG_RESOURCE',
         domain: 'RASTER',
-        uniqueness: { productId: undefined, productType: undefined },
+        uniqueness: { productId: 'unknown-product', productType: 'Unknown' },
       });
     });
 
@@ -255,9 +255,7 @@ describe('BasemapManager', () => {
     });
 
     it('propagates basemap persistence failures after a successful thumbnail upload', async () => {
-      mockedRequestExecutor
-        .mockResolvedValueOnce(axiosRes({ url: 'http://blob/thumb.png', width: 128, height: 128 }))
-        .mockRejectedValueOnce(new Error('persist failed'));
+      mockedRequestExecutor.mockResolvedValueOnce(axiosRes({ url: 'http://blob/thumb.png' })).mockRejectedValueOnce(new Error('persist failed'));
 
       await expect(manager.createBasemap(input, CTX)).rejects.toThrow('persist failed');
       expect(mockedRequestExecutor).toHaveBeenCalledTimes(2);
@@ -282,9 +280,7 @@ describe('BasemapManager', () => {
     };
 
     it('uploads a new thumbnail when one is provided', async () => {
-      mockedRequestExecutor
-        .mockResolvedValueOnce(axiosRes({ url: 'http://blob/new.webp', width: 128, height: 128 }))
-        .mockResolvedValueOnce(axiosRes(SAMPLE_BASEMAP));
+      mockedRequestExecutor.mockResolvedValueOnce(axiosRes({ url: 'http://blob/new.webp' })).mockResolvedValueOnce(axiosRes(SAMPLE_BASEMAP));
 
       const result = await manager.updateBasemap('1', inputWithNewThumbnail, CTX);
 
@@ -295,7 +291,7 @@ describe('BasemapManager', () => {
       expect(updateCall[0].url).toBe('http://basemap-api/basemaps/1');
       expect(updateCall[1]).toBe('PUT');
       const body = updateCall[2].data as { thumbnail: unknown };
-      expect(body.thumbnail).toEqual({ url: 'http://blob/new.webp', width: 128, height: 128 });
+      expect(body.thumbnail).toEqual({ url: 'http://blob/new.webp' });
     });
 
     it('does not re-upload when no new thumbnail is provided, and keeps the existing thumbnail reference', async () => {

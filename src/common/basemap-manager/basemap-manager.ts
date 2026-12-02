@@ -102,9 +102,7 @@ export class BasemapManager {
     const thumbnail =
       input.thumbnailBase64 !== undefined
         ? await this.uploadThumbnail(input.thumbnailBase64, input.thumbnailContentType ?? '', ctx)
-        : // the GraphQL `Basemap.thumbnail` type widens width/height to `number`; basemaps are always
-          // stored at 128x128, matching `BasemapThumbnail`'s literal shape.
-          ((await this.getBasemap(id, ctx)).thumbnail as BasemapThumbnail);
+        : (await this.getBasemap(id, ctx)).thumbnail;
     const body = this.toRestWriteInput(input, thumbnail);
     const res = await requestExecutor(
       { url: `${this.service.url}/basemaps/${encodeURIComponent(id)}`, exposureType: this.service.exposureType },
