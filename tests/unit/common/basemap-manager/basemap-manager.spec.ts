@@ -66,7 +66,7 @@ function buildWebpBuffer(width: number, height: number): Buffer {
 
 const VALID_PNG_THUMBNAIL_BASE64 = buildPngBuffer(128, 128).toString('base64');
 const VALID_WEBP_THUMBNAIL_BASE64 = buildWebpBuffer(128, 128).toString('base64');
-const HOSTED_THUMBNAIL = { url: 'http://data-service/pvc/files/basemaps/thumbnails/existing.png', width: 128, height: 128 };
+const HOSTED_THUMBNAIL = { url: 'http://data-service/pvc/files/basemaps/thumbnails/existing.png' };
 
 const SAMPLE_BASEMAP = { id: '1', name: 'basemap-1', layers: [] } as unknown as Basemap;
 
@@ -183,7 +183,7 @@ describe('BasemapManager', () => {
           name: 'imported',
           isCurrent: false,
           isForPreview: false,
-          thumbnail: { url: 'data:image/png;base64,xxx', width: 128, height: 128 },
+          thumbnail: { url: 'data:image/png;base64,xxx' },
           layers: [catalogLayer('NotARealProductType')],
         })
       );
@@ -300,7 +300,11 @@ describe('BasemapManager', () => {
             id: 'l',
             order: 0,
             opacity: 1,
-            source: { type: SourceType.CATALOG_RESOURCE, domain: Domain.RASTER, uniqueness: { productId: undefined } },
+            source: {
+              type: SourceType.CATALOG_RESOURCE,
+              domain: Domain.RASTER,
+              uniqueness: { productId: 'unknown-product', productType: 'Unknown' },
+            },
           },
         ],
       };
@@ -311,7 +315,7 @@ describe('BasemapManager', () => {
       expect(body.layers[0].source).toEqual({
         type: 'CATALOG_RESOURCE',
         domain: 'RASTER',
-        uniqueness: { productId: undefined, productType: undefined },
+        uniqueness: { productId: 'unknown-product', productType: 'Unknown' },
       });
     });
 
@@ -449,7 +453,7 @@ describe('BasemapManager', () => {
 
   describe('validateBasemapImport', () => {
     it('forwards the decoded file as multipart/form-data and passes through the reviewed Basemap as-is', async () => {
-      const previewThumbnail = { url: `data:image/png;base64,${VALID_PNG_THUMBNAIL_BASE64}`, width: 128, height: 128 };
+      const previewThumbnail = { url: `data:image/png;base64,${VALID_PNG_THUMBNAIL_BASE64}` };
       mockedRequestExecutor.mockResolvedValueOnce(
         axiosRes({ id: 'DUMMY', name: 'imported', isCurrent: false, isForPreview: false, thumbnail: previewThumbnail, layers: [] })
       );
@@ -466,7 +470,7 @@ describe('BasemapManager', () => {
     });
 
     it('passes the preview thumbnail through as-is (data URL), without uploading or hosting anything', async () => {
-      const previewThumbnail = { url: `data:image/png;base64,${VALID_PNG_THUMBNAIL_BASE64}`, width: 128, height: 128 };
+      const previewThumbnail = { url: `data:image/png;base64,${VALID_PNG_THUMBNAIL_BASE64}` };
       mockedRequestExecutor.mockResolvedValueOnce(
         axiosRes({ id: 'DUMMY', name: 'imported', isCurrent: false, isForPreview: false, thumbnail: previewThumbnail, layers: [] })
       );

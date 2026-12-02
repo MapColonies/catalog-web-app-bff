@@ -11,18 +11,14 @@ import { Domain } from "../graphql/domain";
 export class BasemapThumbnailInput {
     @Field({ nullable: false })
     public url: string;
-    @Field((type) => Int, { nullable: false })
-    public width: number;
-    @Field((type) => Int, { nullable: false })
-    public height: number;
 }
 
 @InputType()
 export class RasterUniquenessInput {
-    @Field({ nullable: true })
-    public productId?: string;
-    @Field({ nullable: true })
-    public productType?: string;
+    @Field({ nullable: false })
+    public productId: string;
+    @Field({ nullable: false })
+    public productType: string;
 }
 
 @InputType()
@@ -83,18 +79,14 @@ export class BasemapInput {
 export class BasemapThumbnail {
     @Field({ nullable: false })
     public url: string;
-    @Field((type) => Int, { nullable: false })
-    public width: number;
-    @Field((type) => Int, { nullable: false })
-    public height: number;
 }
 
 @ObjectType()
 export class RasterUniqueness {
-    @Field({ nullable: true })
-    public productId?: string;
-    @Field({ nullable: true })
-    public productType?: string;
+    @Field({ nullable: false })
+    public productId: string;
+    @Field({ nullable: false })
+    public productType: string;
 }
 
 @ObjectType()
