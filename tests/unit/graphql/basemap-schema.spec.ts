@@ -1,16 +1,26 @@
 /* eslint-disable @typescript-eslint/naming-convention -- __typename is dictated by GraphQL */
 import 'reflect-metadata';
-import { graphql, GraphQLSchema } from 'graphql';
+import { AxiosResponse } from 'axios';
+import { graphql, GraphQLNamedType, GraphQLSchema, printType } from 'graphql';
 import { buildSchemaSync } from 'type-graphql';
 import { container } from 'tsyringe';
 import { BasemapManager } from '../../../src/common/basemap-manager/basemap-manager';
 import { Services } from '../../../src/common/constants';
+import { IConfig } from '../../../src/common/interfaces';
 import { BasemapResolver } from '../../../src/graphql/resolvers/basemap.resolver';
+import { requestExecutor } from '../../../src/utils';
+
+jest.mock('../../../src/utils', () => ({
+  ...jest.requireActual('../../../src/utils'),
+  requestExecutor: jest.fn(),
+}));
+
+const mockedRequestExecutor = requestExecutor as unknown as jest.Mock<Promise<AxiosResponse>>;
 
 const REST_BASEMAP = {
   id: 'b1',
   name: 'basemap',
-  thumbnail: { url: 'http://blob/thumb.png', width: 128, height: 128 },
+  thumbnail: { url: 'http://blob/thumb.png' },
   isCurrent: true,
   isForPreview: false,
   layers: [
@@ -72,9 +82,12 @@ const QUERY = `{
 describe('Basemap GraphQL schema', () => {
   let schema: GraphQLSchema;
 
+  const createBasemap = jest.fn().mockResolvedValue(REST_BASEMAP);
+  const getBasemaps = jest.fn().mockResolvedValue([REST_BASEMAP]);
+
   beforeAll(() => {
     container.register(Services.LOGGER, { useValue: { info: jest.fn(), error: jest.fn(), debug: jest.fn(), warn: jest.fn() } });
-    container.register(BasemapManager, { useValue: { getBasemaps: jest.fn().mockResolvedValue([REST_BASEMAP]) } as unknown as BasemapManager });
+    container.register(BasemapManager, { useValue: { getBasemaps, createBasemap } as unknown as BasemapManager });
     schema = buildSchemaSync({ resolvers: [BasemapResolver] });
   });
 
@@ -123,6 +136,124 @@ describe('Basemap GraphQL schema', () => {
           ],
         },
       ],
+    });
+  });
+
+  describe('createBasemap input', () => {
+    const MUTATION = `mutation create($data: BasemapInput!) { createBasemap(data: $data) { id } }`;
+    const layer = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
+      id: 'l1',
+      order: 0,
+      opacity: 1,
+      source: { type: 'CATALOG_RESOURCE', domain: 'RASTER', uniqueness: { productId: 'prod-1', productType: 'Orthophoto' } },
+      ...overrides,
+    });
+    const data = (layers: Record<string, unknown>[]): Record<string, unknown> => ({
+      name: 'b',
+      isCurrent: false,
+      isForPreview: false,
+      layers,
+      thumbnail: { url: 'http://blob/thumb.png' },
+    });
+
+    beforeEach(() => createBasemap.mockClear());
+
+    it('forwards productType through as a plain string', async () => {
+      const result = await graphql({ schema, source: MUTATION, variableValues: { data: data([layer()]) }, contextValue: { requestHeaders: {} } });
+
+      expect(result.errors).toBeUndefined();
+      expect(createBasemap.mock.calls).toMatchObject([
+        // second argument is the GraphQL context
+        [{ layers: [{ source: { uniqueness: { productId: 'prod-1', productType: 'Orthophoto' } } }] }, {}],
+      ]);
+    });
+
+    it.each([['a non-integer order', layer({ order: 1.5 })]])('rejects %s before reaching the manager', async (_label, invalidLayer) => {
+      const result = await graphql({
+        schema,
+        source: MUTATION,
+        variableValues: { data: data([invalidLayer]) },
+        contextValue: { requestHeaders: {} },
+      });
+
+      expect(result.errors).toBeDefined();
+      expect(createBasemap).not.toHaveBeenCalled();
+    });
+  });
+
+  it('keeps the public basemap type contract (Int fields, plain string productType, single generated write shape)', () => {
+    const print = (name: string): string => printType(schema.getType(name) as GraphQLNamedType);
+
+    expect(print('RasterUniqueness')).toContain('productType: String');
+    expect(print('RasterUniquenessInput')).toContain('productType: String');
+    expect(print('BasemapLayer')).toContain('order: Int!');
+    expect(print('BasemapLayerInput')).toContain('order: Int!');
+    expect(print('BasemapThumbnail')).toContain('url: String!');
+    expect(print('BasemapThumbnailInput')).toContain('url: String!');
+    expect(print('ResourceResolutionStatus')).toMatch(/RESOLVED\s+UNRESOLVED/);
+    expect(print('BasemapInput')).toContain('thumbnail: BasemapThumbnailInput!');
+    expect(schema.getType('CreateBasemapInput')).toBeUndefined();
+    expect(schema.getType('UpdateBasemapInput')).toBeUndefined();
+    expect(schema.getType('ImportReviewRoleConflict')).toBeUndefined();
+    expect(schema.getType('ImportReviewThumbnail')).toBeUndefined();
+    expect(schema.getType('ImportReviewLayer')).toBeUndefined();
+    expect(schema.getType('ImportReview')).toBeUndefined();
+    expect(print('Basemap')).toContain('thumbnail: BasemapThumbnail!');
+    expect(print('Basemap')).toContain('layers: [BasemapLayer!]!');
+  });
+
+  it('exposes a dedicated thumbnail-upload mutation returning the hosted reference', () => {
+    const mutationType = schema.getMutationType();
+    const uploadField = mutationType?.getFields().uploadBasemapThumbnail;
+
+    expect(uploadField?.type.toString()).toBe('BasemapThumbnail!');
+    expect(uploadField?.args.map((arg) => arg.name)).toEqual(['base64']);
+  });
+
+  it('reuses the generated Basemap type for import validation, instead of a separate ImportReview type', () => {
+    const mutationType = schema.getMutationType();
+    const validateField = mutationType?.getFields().validateBasemapImport;
+
+    expect(validateField?.type.toString()).toBe('Basemap!');
+    expect(validateField?.args.map((arg) => arg.name)).toEqual(['filename', 'fileBase64']);
+  });
+
+  describe('unrecognized productType through a real BasemapManager and a real graphql() execution', () => {
+    const mockConfig = { get: () => ({ url: 'http://basemap-api', exposureType: 'SERVICE' }) } as unknown as IConfig;
+
+    afterAll(() => {
+      container.register(BasemapManager, {
+        useValue: { getBasemaps, createBasemap } as unknown as BasemapManager,
+      });
+    });
+
+    it('is forwarded as-is, with no GraphQL errors, alongside a warning log', async () => {
+      const warn = jest.fn();
+      const mockLogger = { info: jest.fn(), error: jest.fn(), debug: jest.fn(), warn };
+      container.register(Services.LOGGER, { useValue: mockLogger });
+      container.register(BasemapManager, { useValue: new BasemapManager(mockConfig, mockLogger as never) });
+      const realManagerSchema = buildSchemaSync({ resolvers: [BasemapResolver] });
+      const unrecognizedLayerSource = {
+        type: 'CATALOG_RESOURCE',
+        domain: 'RASTER',
+        status: 'UNRESOLVED',
+        uniqueness: { productId: 'p', productType: 'NotARealProductType' },
+        layer: null,
+        capabilities: null,
+      };
+      mockedRequestExecutor.mockResolvedValueOnce({
+        data: [{ id: 'b1', name: 'b', layers: [{ id: 'l1', order: 0, opacity: 1, source: unrecognizedLayerSource }] }],
+      } as AxiosResponse);
+
+      const result = await graphql({
+        schema: realManagerSchema,
+        source: '{ basemaps { id layers { source { ... on CatalogResourceSource { uniqueness { productType } } } } } }',
+        contextValue: { requestHeaders: {} },
+      });
+
+      expect(result.errors).toBeUndefined();
+      expect(result.data).toEqual({ basemaps: [{ id: 'b1', layers: [{ source: { uniqueness: { productType: 'NotARealProductType' } } }] }] });
+      expect(warn).toHaveBeenCalledTimes(1);
     });
   });
 });
