@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [4.7.1](https://github.com/MapColonies/catalog-web-app-bff/compare/v4.7.0...v4.7.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* extarnal layer details with extras object prop ([#361](https://github.com/MapColonies/catalog-web-app-bff/issues/361)) ([561c243](https://github.com/MapColonies/catalog-web-app-bff/commit/561c243626ae6ca1f2322962c302443b4dbc0f92))
+* move thumbnails upload from BMM to BFF ([#359](https://github.com/MapColonies/catalog-web-app-bff/issues/359)) ([1c03c47](https://github.com/MapColonies/catalog-web-app-bff/commit/1c03c476facf838e1f32fdd95f606eea32905d13))
+* tuned basemap models ([#363](https://github.com/MapColonies/catalog-web-app-bff/issues/363)) ([41da8c1](https://github.com/MapColonies/catalog-web-app-bff/commit/41da8c12fdaacd85b8ff93ae2c1ff9d1368883eb))
+
 ## [4.7.0](https://github.com/MapColonies/catalog-web-app-bff/compare/v4.6.0...v4.7.0) (2026-11-19)
 
 
