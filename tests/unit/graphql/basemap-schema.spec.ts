@@ -10,7 +10,7 @@ import { BasemapResolver } from '../../../src/graphql/resolvers/basemap.resolver
 const REST_BASEMAP = {
   id: 'b1',
   name: 'basemap',
-  thumbnail: { url: 'http://blob/thumb.png', width: 128, height: 128 },
+  thumbnail: { url: 'http://blob/thumb.png' },
   isCurrent: true,
   isForPreview: false,
   layers: [
@@ -144,7 +144,7 @@ describe('Basemap GraphQL schema', () => {
       isCurrent: false,
       isForPreview: false,
       layers,
-      thumbnail: { url: 'http://blob/thumb.png', width: 128, height: 128 },
+      thumbnail: { url: 'http://blob/thumb.png' },
     });
 
     beforeEach(() => createBasemap.mockClear());
@@ -179,8 +179,8 @@ describe('Basemap GraphQL schema', () => {
     expect(print('RasterUniquenessInput')).toContain('productType: String');
     expect(print('BasemapLayer')).toContain('order: Int!');
     expect(print('BasemapLayerInput')).toContain('order: Int!');
-    expect(print('BasemapThumbnail')).toMatch(/width: Int!\s+height: Int!/);
-    expect(print('BasemapThumbnailInput')).toMatch(/width: Int!\s+height: Int!/);
+    expect(print('BasemapThumbnail')).toContain('url: String!');
+    expect(print('BasemapThumbnailInput')).toContain('url: String!');
     expect(print('ResourceResolutionStatus')).toMatch(/RESOLVED\s+UNRESOLVED/);
     expect(print('BasemapInput')).toContain('thumbnail: BasemapThumbnailInput!');
     expect(schema.getType('CreateBasemapInput')).toBeUndefined();

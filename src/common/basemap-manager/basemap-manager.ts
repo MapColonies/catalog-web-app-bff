@@ -11,6 +11,7 @@ import {
   BasemapLayerInput,
   BasemapLayerSourceInput,
   BasemapThumbnail,
+  BasemapThumbnailInput,
   SourceType,
 } from '../../graphql/basemap';
 import { Domain } from '../../graphql/domain';
@@ -33,6 +34,7 @@ const THUMBNAIL_DIMENSION_PIXELS = 128;
 const THUMBNAIL_UPLOAD_PATH = 'basemaps/thumbnails';
 // eslint-disable-next-line @typescript-eslint/no-magic-numbers
 const DEFAULT_THUMBNAIL_MAX_SIZE_BYTES = 2 * 1024 * 1024;
+const DATA_URL_BASE64_PATTERN = /^data:[^,]*;base64,(.*)$/s;
 
 @singleton()
 export class BasemapManager {
@@ -66,14 +68,16 @@ export class BasemapManager {
 
   public async createBasemap(input: BasemapInput, ctx: IContext): Promise<Basemap> {
     this.logger.info(`[BasemapManager][createBasemap] ${stringifyObject({ name: input.name })}`);
-    const body = this.toRestWriteInput(input);
+    const thumbnail = await this.resolveThumbnail(input.thumbnail, ctx);
+    const body = this.toRestWriteInput({ ...input, thumbnail });
     const res = await requestExecutor({ url: `${this.service.url}/basemaps`, exposureType: this.service.exposureType }, 'POST', { data: body }, ctx);
     return this.withRepresentableProductTypes(res.data as Basemap);
   }
 
   public async updateBasemap(id: string, input: BasemapInput, ctx: IContext): Promise<Basemap> {
     this.logger.info(`[BasemapManager][updateBasemap] id: ${id}, ${stringifyObject({ name: input.name })}`);
-    const body = this.toRestWriteInput(input);
+    const thumbnail = await this.resolveThumbnail(input.thumbnail, ctx);
+    const body = this.toRestWriteInput({ ...input, thumbnail });
     const res = await requestExecutor(
       { url: `${this.service.url}/basemaps/${encodeURIComponent(id)}`, exposureType: this.service.exposureType },
       'PUT',
@@ -122,11 +126,20 @@ export class BasemapManager {
     return this.withRepresentableProductTypes(res.data as Basemap);
   }
 
-  public async uploadBasemapThumbnail(thumbnailBase64: string, ctx: IContext): Promise<BasemapThumbnail> {
+  public async uploadBasemapThumbnail(thumbnailBase64: string, ctx: IContext): Promise<BasemapThumbnail & { width: number; height: number }> {
     return this.uploadThumbnailBytes(Buffer.from(thumbnailBase64, 'base64'), ctx);
   }
 
-  private async uploadThumbnailBytes(buffer: Buffer, ctx: IContext): Promise<BasemapThumbnail> {
+  private async resolveThumbnail(thumbnail: BasemapThumbnailInput, ctx: IContext): Promise<BasemapThumbnailInput> {
+    const dataUrlMatch = DATA_URL_BASE64_PATTERN.exec(thumbnail.url);
+    if (!dataUrlMatch) {
+      return thumbnail;
+    }
+    const hosted = await this.uploadThumbnailBytes(Buffer.from(dataUrlMatch[1], 'base64'), ctx);
+    return { url: hosted.url };
+  }
+
+  private async uploadThumbnailBytes(buffer: Buffer, ctx: IContext): Promise<BasemapThumbnail & { width: number; height: number }> {
     if (buffer.length > this.thumbnailMaxSizeBytes) {
       throw new Error(`the thumbnail exceeds the maximum allowed size of ${this.thumbnailMaxSizeBytes} bytes`);
     }

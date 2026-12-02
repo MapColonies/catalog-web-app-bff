@@ -245,6 +245,30 @@ describe('BasemapManager', () => {
       ]);
     });
 
+    it('uploads a thumbnail data URL via the shared upload path, then POSTs the resulting hosted reference', async () => {
+      mockedRequestExecutor.mockResolvedValueOnce(axiosRes('ok')); // upload to data-service
+      mockedRequestExecutor.mockResolvedValueOnce(axiosRes(SAMPLE_BASEMAP)); // create
+      const dataUrlInput: BasemapInput = { ...input, thumbnail: { url: `data:image/png;base64,${VALID_PNG_THUMBNAIL_BASE64}` } };
+
+      const result = await manager.createBasemap(dataUrlInput, CTX);
+
+      expect(result).toEqual(SAMPLE_BASEMAP);
+      expect(mockedRequestExecutor).toHaveBeenCalledTimes(2);
+      const [uploadCall, createCall] = mockedRequestExecutor.mock.calls;
+      expect(uploadCall[0].url).toBe('http://data-service/pvc/upload?path=basemaps%2Fthumbnails');
+      expect(createCall[0].url).toBe('http://basemap-api/basemaps');
+      const body = createCall[2].data as { thumbnail: { url: string } };
+      expect(body.thumbnail.url).toMatch(/^http:\/\/data-service\/pvc\/files\/basemaps\/thumbnails\/[^/]+\.png$/);
+      expect(body.thumbnail.url).not.toMatch(/^data:/);
+    });
+
+    it('rejects an invalid thumbnail data URL before ever calling the basemap API', async () => {
+      const badInput: BasemapInput = { ...input, thumbnail: { url: 'data:image/png;base64,bm90IGFuIGltYWdl' } };
+
+      await expect(manager.createBasemap(badInput, CTX)).rejects.toThrow(/not a valid PNG or WebP/);
+      expect(mockedRequestExecutor).not.toHaveBeenCalled();
+    });
+
     it.each([
       [
         'provider-specific extras',
@@ -336,7 +360,7 @@ describe('BasemapManager', () => {
       thumbnail: HOSTED_THUMBNAIL,
     };
 
-    it('PUTs the thumbnail reference it was given as-is, whether it changed or not', async () => {
+    it('PUTs an unchanged (already-hosted) thumbnail reference as-is, with no redundant upload', async () => {
       mockedRequestExecutor.mockResolvedValueOnce(axiosRes(SAMPLE_BASEMAP));
 
       const result = await manager.updateBasemap('1', input, CTX);
@@ -348,6 +372,29 @@ describe('BasemapManager', () => {
       expect(updateCall[1]).toBe('PUT');
       const body = updateCall[2].data as { thumbnail: unknown };
       expect(body.thumbnail).toEqual(HOSTED_THUMBNAIL);
+    });
+
+    it('uploads a new thumbnail data URL via the shared upload path, then PUTs the resulting hosted reference', async () => {
+      mockedRequestExecutor.mockResolvedValueOnce(axiosRes('ok')); // upload to data-service
+      mockedRequestExecutor.mockResolvedValueOnce(axiosRes(SAMPLE_BASEMAP)); // update
+      const dataUrlInput: BasemapInput = { ...input, thumbnail: { url: `data:image/webp;base64,${VALID_WEBP_THUMBNAIL_BASE64}` } };
+
+      const result = await manager.updateBasemap('1', dataUrlInput, CTX);
+
+      expect(result).toEqual(SAMPLE_BASEMAP);
+      expect(mockedRequestExecutor).toHaveBeenCalledTimes(2);
+      const [uploadCall, updateCall] = mockedRequestExecutor.mock.calls;
+      expect(uploadCall[0].url).toBe('http://data-service/pvc/upload?path=basemaps%2Fthumbnails');
+      expect(updateCall[0].url).toBe('http://basemap-api/basemaps/1');
+      const body = updateCall[2].data as { thumbnail: { url: string } };
+      expect(body.thumbnail.url).toMatch(/^http:\/\/data-service\/pvc\/files\/basemaps\/thumbnails\/[^/]+\.webp$/);
+    });
+
+    it('rejects an invalid thumbnail data URL before ever calling the basemap API', async () => {
+      const badInput: BasemapInput = { ...input, thumbnail: { url: 'data:image/png;base64,bm90IGFuIGltYWdl' } };
+
+      await expect(manager.updateBasemap('1', badInput, CTX)).rejects.toThrow(/not a valid PNG or WebP/);
+      expect(mockedRequestExecutor).not.toHaveBeenCalled();
     });
   });
 
