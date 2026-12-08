@@ -1,5 +1,6 @@
 import { AxiosRequestConfig, AxiosResponse } from 'axios';
 import { Logger } from '@map-colonies/js-logger';
+import { generateBasemapId } from '@map-colonies/app-shared/node';
 import { BasemapManager } from '../../../../src/common/basemap-manager/basemap-manager';
 import { Basemap, BasemapInput, ResourceResolutionStatus, SourceType } from '../../../../src/graphql/basemap';
 import { Domain } from '../../../../src/graphql/domain';
@@ -34,6 +35,10 @@ const mockLogger = { info: jest.fn(), debug: jest.fn(), error: jest.fn(), warn: 
 
 function axiosRes<T>(data: T, headers: Record<string, string> = {}): AxiosResponse<T> {
   return { data, status: 200, statusText: 'OK', headers, config: {} };
+}
+
+function mockIdIsFree(): void {
+  mockedRequestExecutor.mockRejectedValueOnce({ response: { status: 404 } });
 }
 
 function buildPngBuffer(width: number, height: number): Buffer {
@@ -214,15 +219,21 @@ describe('BasemapManager', () => {
       thumbnail: HOSTED_THUMBNAIL,
     };
 
+    const EXPECTED_ID = generateBasemapId([
+      { source: { type: 'CATALOG_RESOURCE', uniqueness: { productId: 'prod-1', productType: 'OrthophotoHistory' } } },
+      { source: { type: 'EXTERNAL', details: { url: 'http://tiles' } } },
+    ]);
+
     it('POSTs the already-hosted thumbnail reference as-is, with no upload of its own', async () => {
+      mockIdIsFree();
       mockedRequestExecutor.mockResolvedValueOnce(axiosRes(SAMPLE_BASEMAP));
 
       const result = await manager.createBasemap(input, CTX);
 
       expect(result).toEqual(SAMPLE_BASEMAP);
-      expect(mockedRequestExecutor).toHaveBeenCalledTimes(1);
+      expect(mockedRequestExecutor).toHaveBeenCalledTimes(2);
 
-      const [createCall] = mockedRequestExecutor.mock.calls;
+      const [, createCall] = mockedRequestExecutor.mock.calls;
       expect(createCall[0].url).toBe('http://basemap-api/basemaps');
       expect(createCall[1]).toBe('POST');
       const body = createCall[2].data as { thumbnail: unknown; layers: unknown[] };
@@ -245,7 +256,8 @@ describe('BasemapManager', () => {
       ]);
     });
 
-    it('uploads a thumbnail data URL via the shared upload path, then POSTs the resulting hosted reference', async () => {
+    it('uploads a thumbnail data URL named after the derived basemap id, then POSTs the resulting hosted reference', async () => {
+      mockIdIsFree();
       mockedRequestExecutor.mockResolvedValueOnce(axiosRes('ok')); // upload to data-service
       mockedRequestExecutor.mockResolvedValueOnce(axiosRes(SAMPLE_BASEMAP)); // create
       const dataUrlInput: BasemapInput = { ...input, thumbnail: { url: `data:image/png;base64,${VALID_PNG_THUMBNAIL_BASE64}` } };
@@ -253,20 +265,55 @@ describe('BasemapManager', () => {
       const result = await manager.createBasemap(dataUrlInput, CTX);
 
       expect(result).toEqual(SAMPLE_BASEMAP);
-      expect(mockedRequestExecutor).toHaveBeenCalledTimes(2);
-      const [uploadCall, createCall] = mockedRequestExecutor.mock.calls;
+      expect(mockedRequestExecutor).toHaveBeenCalledTimes(3);
+      const [existsCall, uploadCall, createCall] = mockedRequestExecutor.mock.calls;
+      expect(existsCall[0].url).toBe(`http://basemap-api/basemaps/${EXPECTED_ID}`);
+      expect(existsCall[1]).toBe('GET');
       expect(uploadCall[0].url).toBe('http://data-service/pvc/upload?path=basemaps%2Fthumbnails');
       expect(createCall[0].url).toBe('http://basemap-api/basemaps');
       const body = createCall[2].data as { thumbnail: { url: string } };
-      expect(body.thumbnail.url).toMatch(/^http:\/\/data-service\/pvc\/files\/basemaps\/thumbnails\/[^/]+\.png$/);
+      expect(body.thumbnail.url).toBe(`http://data-service/pvc/files/basemaps/thumbnails/${EXPECTED_ID}.png`);
       expect(body.thumbnail.url).not.toMatch(/^data:/);
     });
 
-    it('rejects an invalid thumbnail data URL before ever calling the basemap API', async () => {
+    it('names a WebP thumbnail after the derived basemap id too', async () => {
+      mockIdIsFree();
+      mockedRequestExecutor.mockResolvedValueOnce(axiosRes('ok'));
+      mockedRequestExecutor.mockResolvedValueOnce(axiosRes(SAMPLE_BASEMAP));
+      const dataUrlInput: BasemapInput = { ...input, thumbnail: { url: `data:image/webp;base64,${VALID_WEBP_THUMBNAIL_BASE64}` } };
+
+      await manager.createBasemap(dataUrlInput, CTX);
+
+      const body = mockedRequestExecutor.mock.calls[2][2].data as { thumbnail: { url: string } };
+      expect(body.thumbnail.url).toBe(`http://data-service/pvc/files/basemaps/thumbnails/${EXPECTED_ID}.webp`);
+    });
+
+    it('rejects a duplicate create without uploading anything, so the existing thumbnail is untouched', async () => {
+      mockedRequestExecutor.mockResolvedValueOnce(axiosRes(SAMPLE_BASEMAP)); // the id is already taken
+      const dataUrlInput: BasemapInput = { ...input, thumbnail: { url: `data:image/png;base64,${VALID_PNG_THUMBNAIL_BASE64}` } };
+
+      await expect(manager.createBasemap(dataUrlInput, CTX)).rejects.toThrow(
+        `a basemap with the same set of layer sources already exists (id "${EXPECTED_ID}")`
+      );
+      expect(mockedRequestExecutor).toHaveBeenCalledTimes(1);
+      expect(mockedRequestExecutor.mock.calls[0][1]).toBe('GET');
+    });
+
+    it('propagates a non-404 failure of the id pre-check without uploading anything', async () => {
+      mockedRequestExecutor.mockRejectedValueOnce(new Error('basemap-management unreachable'));
+      const dataUrlInput: BasemapInput = { ...input, thumbnail: { url: `data:image/png;base64,${VALID_PNG_THUMBNAIL_BASE64}` } };
+
+      await expect(manager.createBasemap(dataUrlInput, CTX)).rejects.toThrow('basemap-management unreachable');
+      expect(mockedRequestExecutor).toHaveBeenCalledTimes(1);
+    });
+
+    it('rejects an invalid thumbnail data URL without uploading it or creating the basemap', async () => {
+      mockIdIsFree();
       const badInput: BasemapInput = { ...input, thumbnail: { url: 'data:image/png;base64,bm90IGFuIGltYWdl' } };
 
       await expect(manager.createBasemap(badInput, CTX)).rejects.toThrow(/not a valid PNG or WebP/);
-      expect(mockedRequestExecutor).not.toHaveBeenCalled();
+      expect(mockedRequestExecutor).toHaveBeenCalledTimes(1);
+      expect(mockedRequestExecutor.mock.calls[0][1]).toBe('GET');
     });
 
     it.each([
@@ -277,6 +324,7 @@ describe('BasemapManager', () => {
       ],
       ['null extras (omitted)', null, undefined],
     ])('forwards an EXTERNAL layer with %s to the basemap API', async (_label, extras, expectedExtras) => {
+      mockIdIsFree();
       mockedRequestExecutor.mockResolvedValueOnce(axiosRes(SAMPLE_BASEMAP));
       const details = { protocol: 'XYZ', name: 'osm', url: 'http://tiles', extras };
       const externalInput = {
@@ -286,7 +334,7 @@ describe('BasemapManager', () => {
 
       await manager.createBasemap(externalInput, CTX);
 
-      const sentDetails = (mockedRequestExecutor.mock.calls[0][2].data as { layers: { source: { details: Record<string, unknown> } }[] }).layers[0]
+      const sentDetails = (mockedRequestExecutor.mock.calls[1][2].data as { layers: { source: { details: Record<string, unknown> } }[] }).layers[0]
         .source.details;
       expect(sentDetails).toStrictEqual({ protocol: 'XYZ', name: 'osm', url: 'http://tiles', extras: expectedExtras });
     });
@@ -307,15 +355,17 @@ describe('BasemapManager', () => {
 
     it('does not duplicate basemap-management validation: shared-schema violations are forwarded and its 400 propagates', async () => {
       const upstreamError = new Error('Request failed with status code 400');
+      mockIdIsFree();
       mockedRequestExecutor.mockRejectedValueOnce(upstreamError);
       const badInput = { ...input, name: '   ', layers: [{ ...SAMPLE_LAYERS[0], opacity: 1.5 }] };
 
       await expect(manager.createBasemap(badInput, CTX)).rejects.toBe(upstreamError);
-      expect(mockedRequestExecutor).toHaveBeenCalledTimes(1);
-      expect((mockedRequestExecutor.mock.calls[0][2].data as { name: string }).name).toBe('   ');
+      expect(mockedRequestExecutor).toHaveBeenCalledTimes(2);
+      expect((mockedRequestExecutor.mock.calls[1][2].data as { name: string }).name).toBe('   ');
     });
 
     it('forwards an incomplete uniqueness as-is - the basemap service stores it and returns the layer as UNRESOLVED', async () => {
+      mockIdIsFree();
       mockedRequestExecutor.mockResolvedValueOnce(axiosRes(SAMPLE_BASEMAP));
       const partial: BasemapInput = {
         ...input,
@@ -335,7 +385,7 @@ describe('BasemapManager', () => {
 
       await manager.createBasemap(partial, CTX);
 
-      const body = mockedRequestExecutor.mock.calls[0][2].data as { layers: { source: unknown }[] };
+      const body = mockedRequestExecutor.mock.calls[1][2].data as { layers: { source: unknown }[] };
       expect(body.layers[0].source).toEqual({
         type: 'CATALOG_RESOURCE',
         domain: 'RASTER',
@@ -344,10 +394,11 @@ describe('BasemapManager', () => {
     });
 
     it('propagates basemap persistence failures', async () => {
+      mockIdIsFree();
       mockedRequestExecutor.mockRejectedValueOnce(new Error('persist failed'));
 
       await expect(manager.createBasemap(input, CTX)).rejects.toThrow('persist failed');
-      expect(mockedRequestExecutor).toHaveBeenCalledTimes(1);
+      expect(mockedRequestExecutor).toHaveBeenCalledTimes(2);
     });
   });
 
@@ -387,7 +438,24 @@ describe('BasemapManager', () => {
       expect(uploadCall[0].url).toBe('http://data-service/pvc/upload?path=basemaps%2Fthumbnails');
       expect(updateCall[0].url).toBe('http://basemap-api/basemaps/1');
       const body = updateCall[2].data as { thumbnail: { url: string } };
-      expect(body.thumbnail.url).toMatch(/^http:\/\/data-service\/pvc\/files\/basemaps\/thumbnails\/[^/]+\.webp$/);
+      expect(body.thumbnail.url).toBe('http://data-service/pvc/files/basemaps/thumbnails/1.webp');
+    });
+
+    it('names the replacement thumbnail after the existing basemap id, never after one derived from the updated layers', async () => {
+      mockedRequestExecutor.mockResolvedValueOnce(axiosRes('ok'));
+      mockedRequestExecutor.mockResolvedValueOnce(axiosRes(SAMPLE_BASEMAP));
+      const derivedFromLayers = generateBasemapId([
+        { source: { type: 'CATALOG_RESOURCE', uniqueness: { productId: 'prod-1', productType: 'OrthophotoHistory' } } },
+        { source: { type: 'EXTERNAL', details: { url: 'http://tiles' } } },
+      ]);
+      const dataUrlInput: BasemapInput = { ...input, thumbnail: { url: `data:image/png;base64,${VALID_PNG_THUMBNAIL_BASE64}` } };
+
+      await manager.updateBasemap('existing-uuid-id', dataUrlInput, CTX);
+
+      const body = mockedRequestExecutor.mock.calls[1][2].data as { thumbnail: { url: string } };
+      expect(body.thumbnail.url).toBe('http://data-service/pvc/files/basemaps/thumbnails/existing-uuid-id.png');
+      expect(body.thumbnail.url).not.toContain(derivedFromLayers);
+      expect(mockedRequestExecutor.mock.calls.map((call) => call[1])).toEqual(['POST', 'PUT']);
     });
 
     it('rejects an invalid thumbnail data URL before ever calling the basemap API', async () => {
@@ -396,9 +464,28 @@ describe('BasemapManager', () => {
       await expect(manager.updateBasemap('1', badInput, CTX)).rejects.toThrow(/not a valid PNG or WebP/);
       expect(mockedRequestExecutor).not.toHaveBeenCalled();
     });
+
+    it('propagates an update failure after the thumbnail was already replaced', async () => {
+      mockedRequestExecutor.mockResolvedValueOnce(axiosRes('ok'));
+      mockedRequestExecutor.mockRejectedValueOnce(new Error('update failed'));
+      const dataUrlInput: BasemapInput = { ...input, thumbnail: { url: `data:image/png;base64,${VALID_PNG_THUMBNAIL_BASE64}` } };
+
+      await expect(manager.updateBasemap('1', dataUrlInput, CTX)).rejects.toThrow('update failed');
+      expect(mockedRequestExecutor).toHaveBeenCalledTimes(2);
+    });
   });
 
   describe('uploadBasemapThumbnail', () => {
+    it('still names the file randomly - the standalone mutation has no basemap to name it after', async () => {
+      mockedRequestExecutor.mockResolvedValue(axiosRes('ok'));
+
+      const first = await manager.uploadBasemapThumbnail(VALID_PNG_THUMBNAIL_BASE64, CTX);
+      const second = await manager.uploadBasemapThumbnail(VALID_PNG_THUMBNAIL_BASE64, CTX);
+
+      expect(first.url).not.toBe(second.url);
+      expect(first.url).toMatch(/\/basemaps\/thumbnails\/[0-9a-f-]{36}\.png$/);
+    });
+
     it('uploads a valid PNG thumbnail to data-service and returns its hosted reference', async () => {
       mockedRequestExecutor.mockResolvedValueOnce(axiosRes('ok'));
 

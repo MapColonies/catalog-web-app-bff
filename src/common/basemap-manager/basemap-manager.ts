@@ -7,8 +7,10 @@ import {
   type ImageMimeType,
   sniffImageMimeType,
 } from '@map-colonies/app-shared';
+import { generateBasemapId } from '@map-colonies/app-shared/node';
 import { Logger } from '@map-colonies/js-logger';
 import { ProductType, Domain as RestDomain } from '@map-colonies/types';
+import { StatusCodes } from 'http-status-codes';
 import {
   Basemap,
   BasemapExportPackage,
@@ -75,15 +77,22 @@ export class BasemapManager {
 
   public async createBasemap(input: BasemapInput, ctx: IContext): Promise<Basemap> {
     this.logger.info(`[BasemapManager][createBasemap] ${stringifyObject({ name: input.name })}`);
-    const thumbnail = await this.resolveThumbnail(input.thumbnail, ctx);
-    const body = this.toRestWriteInput({ ...input, thumbnail });
+    const layers = input.layers.map((layer) => this.toRestLayer(layer));
+    const id = generateBasemapId(layers);
+    if (await this.basemapExists(id, ctx)) {
+      throw new Error(
+        `a basemap with the same set of layer sources already exists (id "${id}") - basemap ids are derived from their layers, so update that basemap instead of creating a duplicate`
+      );
+    }
+    const thumbnail = await this.resolveThumbnail(input.thumbnail, ctx, id);
+    const body = this.toRestWriteInput({ ...input, thumbnail }, layers);
     const res = await requestExecutor({ url: `${this.service.url}/basemaps`, exposureType: this.service.exposureType }, 'POST', { data: body }, ctx);
     return this.withRepresentableProductTypes(res.data as Basemap);
   }
 
   public async updateBasemap(id: string, input: BasemapInput, ctx: IContext): Promise<Basemap> {
     this.logger.info(`[BasemapManager][updateBasemap] id: ${id}, ${stringifyObject({ name: input.name })}`);
-    const thumbnail = await this.resolveThumbnail(input.thumbnail, ctx);
+    const thumbnail = await this.resolveThumbnail(input.thumbnail, ctx, id);
     const body = this.toRestWriteInput({ ...input, thumbnail });
     const res = await requestExecutor(
       { url: `${this.service.url}/basemaps/${encodeURIComponent(id)}`, exposureType: this.service.exposureType },
@@ -137,16 +146,33 @@ export class BasemapManager {
     return this.uploadThumbnailBytes(Buffer.from(thumbnailBase64, 'base64'), ctx);
   }
 
-  private async resolveThumbnail(thumbnail: BasemapThumbnailInput, ctx: IContext): Promise<BasemapThumbnailInput> {
+  private async basemapExists(id: string, ctx: IContext): Promise<boolean> {
+    try {
+      await requestExecutor(
+        { url: `${this.service.url}/basemaps/${encodeURIComponent(id)}`, exposureType: this.service.exposureType },
+        'GET',
+        {},
+        ctx
+      );
+      return true;
+    } catch (error) {
+      if ((error as { response?: { status?: number } }).response?.status === StatusCodes.NOT_FOUND) {
+        return false;
+      }
+      throw error;
+    }
+  }
+
+  private async resolveThumbnail(thumbnail: BasemapThumbnailInput, ctx: IContext, basemapId?: string): Promise<BasemapThumbnailInput> {
     const dataUrlMatch = DATA_URL_BASE64_PATTERN.exec(thumbnail.url);
     if (!dataUrlMatch) {
       return thumbnail;
     }
-    const hosted = await this.uploadThumbnailBytes(Buffer.from(dataUrlMatch[1], 'base64'), ctx);
+    const hosted = await this.uploadThumbnailBytes(Buffer.from(dataUrlMatch[1], 'base64'), ctx, basemapId);
     return { url: hosted.url };
   }
 
-  private async uploadThumbnailBytes(buffer: Buffer, ctx: IContext): Promise<BasemapThumbnail> {
+  private async uploadThumbnailBytes(buffer: Buffer, ctx: IContext, basemapId?: string): Promise<BasemapThumbnail> {
     if (buffer.length > this.thumbnailMaxSizeBytes) {
       throw new Error(`the thumbnail exceeds the maximum allowed size of ${this.thumbnailMaxSizeBytes} bytes`);
     }
@@ -155,7 +181,7 @@ export class BasemapManager {
       throw new Error('the uploaded file is not a valid PNG or WebP image');
     }
 
-    const fileName = `${randomUUID()}.${EXTENSION_BY_MIME_TYPE[mimeType]}`;
+    const fileName = `${basemapId ?? randomUUID()}.${EXTENSION_BY_MIME_TYPE[mimeType]}`;
     const form = new FormData();
     form.append('file', buffer, { filename: fileName, contentType: mimeType });
 
@@ -169,13 +195,16 @@ export class BasemapManager {
     return { url: `${this.dataService.url}/pvc/files/${THUMBNAIL_UPLOAD_PATH}/${fileName}` };
   }
 
-  private toRestWriteInput(input: BasemapInput): RestBasemapWriteInput {
+  private toRestWriteInput(
+    input: BasemapInput,
+    layers: RestBasemapLayerInput[] = input.layers.map((layer) => this.toRestLayer(layer))
+  ): RestBasemapWriteInput {
     return {
       name: input.name,
       thumbnail: input.thumbnail,
       isCurrent: input.isCurrent,
       isForPreview: input.isForPreview,
-      layers: input.layers.map((layer) => this.toRestLayer(layer)),
+      layers,
     };
   }
 
