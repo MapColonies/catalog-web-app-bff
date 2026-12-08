@@ -184,8 +184,8 @@ describe('Basemap GraphQL schema', () => {
   it('keeps the public basemap type contract (Int fields, plain string productType, single generated write shape)', () => {
     const print = (name: string): string => printType(schema.getType(name) as GraphQLNamedType);
 
-    expect(print('RasterUniqueness')).toContain('productType: String');
-    expect(print('RasterUniquenessInput')).toContain('productType: String');
+    expect(print('RasterUniqueness')).toContain('productType: String!');
+    expect(print('RasterUniquenessInput')).toContain('productType: String!');
     expect(print('BasemapLayer')).toContain('order: Int!');
     expect(print('BasemapLayerInput')).toContain('order: Int!');
     expect(print('BasemapThumbnail')).toContain('url: String!');
@@ -200,6 +200,21 @@ describe('Basemap GraphQL schema', () => {
     expect(schema.getType('ImportReview')).toBeUndefined();
     expect(print('Basemap')).toContain('thumbnail: BasemapThumbnail!');
     expect(print('Basemap')).toContain('layers: [BasemapLayer!]!');
+  });
+
+  const fieldLines = (typeName: string): string[] =>
+    printType(schema.getType(typeName) as GraphQLNamedType)
+      .split('\n')
+      .slice(1, -1)
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0);
+
+  it.each(['RasterUniqueness', 'RasterUniquenessInput'])('makes both halves of %s mandatory and non-nullable', (typeName) => {
+    expect(fieldLines(typeName)).toEqual(['productId: String!', 'productType: String!']);
+  });
+
+  it.each(['BasemapThumbnail', 'BasemapThumbnailInput'])('gives %s url as its only field', (typeName) => {
+    expect(fieldLines(typeName)).toEqual(['url: String!']);
   });
 
   it('exposes a dedicated thumbnail-upload mutation returning the hosted reference', () => {

@@ -413,8 +413,21 @@ describe('BasemapManager', () => {
       expect(multipart).toContain('Content-Type: image/png');
 
       expect(result.url).toMatch(/^http:\/\/data-service\/pvc\/files\/basemaps\/thumbnails\/[^/]+\.png$/);
-      expect(result.width).toBe(128);
-      expect(result.height).toBe(128);
+      expect(Object.keys(result)).toEqual(['url']);
+    });
+
+    it.each([
+      ['a larger square thumbnail', 512, 512],
+      ['a wide non-square thumbnail', 640, 120],
+      ['a tall non-square thumbnail', 120, 640],
+      ['a single-pixel thumbnail', 1, 1],
+    ])('uploads %s - thumbnails are no longer restricted to a fixed pixel size', async (_label, width, height) => {
+      mockedRequestExecutor.mockResolvedValueOnce(axiosRes('ok'));
+
+      const result = await manager.uploadBasemapThumbnail(buildPngBuffer(width, height).toString('base64'), CTX);
+
+      expect(result.url).toMatch(/\.png$/);
+      expect(Object.keys(result)).toEqual(['url']);
     });
 
     it('uploads a valid WebP thumbnail to data-service and returns its hosted reference', async () => {
@@ -430,7 +443,12 @@ describe('BasemapManager', () => {
     it.each([
       ['an empty file', '', /not a valid PNG or WebP/],
       ['a buffer that is not a valid PNG or WebP image', Buffer.from('not an image').toString('base64'), /not a valid PNG or WebP/],
-      ['a valid PNG with the wrong dimensions', buildPngBuffer(64, 64).toString('base64'), /must be exactly 128x128/],
+      ['an SVG document', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>').toString('base64'), /not a valid PNG or WebP/],
+      [
+        'a JPEG, which is not a supported thumbnail format',
+        Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01]).toString('base64'),
+        /not a valid PNG or WebP/,
+      ],
     ])('rejects a thumbnail that is %s, without calling data-service', async (_label, badBase64, expectedError) => {
       await expect(manager.uploadBasemapThumbnail(badBase64, CTX)).rejects.toThrow(expectedError);
       expect(mockedRequestExecutor).not.toHaveBeenCalled();
@@ -440,6 +458,27 @@ describe('BasemapManager', () => {
       const oversized = Buffer.concat([buildPngBuffer(128, 128), Buffer.alloc(THUMBNAIL_MAX_SIZE_BYTES)]);
 
       await expect(manager.uploadBasemapThumbnail(oversized.toString('base64'), CTX)).rejects.toThrow(/exceeds the maximum allowed size/);
+      expect(mockedRequestExecutor).not.toHaveBeenCalled();
+    });
+
+    it('accepts a thumbnail exactly at the configured maximum size', async () => {
+      const png = buildPngBuffer(128, 128);
+      const atLimit = Buffer.concat([png, Buffer.alloc(THUMBNAIL_MAX_SIZE_BYTES - png.length)]);
+
+      expect(atLimit).toHaveLength(THUMBNAIL_MAX_SIZE_BYTES);
+
+      mockedRequestExecutor.mockResolvedValueOnce(axiosRes('ok'));
+
+      await expect(manager.uploadBasemapThumbnail(atLimit.toString('base64'), CTX)).resolves.toEqual({
+        url: expect.stringMatching(/\.png$/) as unknown,
+      });
+    });
+
+    it('rejects a thumbnail one byte over the configured maximum size', async () => {
+      const png = buildPngBuffer(128, 128);
+      const overLimit = Buffer.concat([png, Buffer.alloc(THUMBNAIL_MAX_SIZE_BYTES - png.length + 1)]);
+
+      await expect(manager.uploadBasemapThumbnail(overLimit.toString('base64'), CTX)).rejects.toThrow(/exceeds the maximum allowed size/);
       expect(mockedRequestExecutor).not.toHaveBeenCalled();
     });
 

@@ -1,7 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import FormData from 'form-data';
 import { inject, singleton } from 'tsyringe';
-import { type BasemapLayerInput as RestBasemapLayerInput, type BasemapWriteInput as RestBasemapWriteInput } from '@map-colonies/app-shared';
+import {
+  type BasemapLayerInput as RestBasemapLayerInput,
+  type BasemapWriteInput as RestBasemapWriteInput,
+  type ImageMimeType,
+  sniffImageMimeType,
+} from '@map-colonies/app-shared';
 import { Logger } from '@map-colonies/js-logger';
 import { ProductType, Domain as RestDomain } from '@map-colonies/types';
 import {
@@ -18,7 +23,6 @@ import { Domain } from '../../graphql/domain';
 import { requestExecutor, stringifyObject } from '../../utils';
 import { Services } from '../constants';
 import { IConfig, IContext, IService } from '../interfaces';
-import { sniffImage } from './imageFormat';
 
 type RestLayerSource = RestBasemapLayerInput['source'];
 
@@ -30,8 +34,11 @@ const KNOWN_PRODUCT_TYPES = new Set<string>(Object.values(ProductType));
 const DEFAULT_EXPORT_FILENAME = 'basemap.zip';
 const CONTENT_DISPOSITION_FILENAME_PATTERN = /filename="?([^";]+)"?/i;
 const SAFE_FILENAME_PATTERN = /^[\w.\- ]+\.zip$/i;
-const THUMBNAIL_DIMENSION_PIXELS = 128;
 const THUMBNAIL_UPLOAD_PATH = 'basemaps/thumbnails';
+const EXTENSION_BY_MIME_TYPE: Record<ImageMimeType, string> = {
+  'image/png': 'png',
+  'image/webp': 'webp',
+};
 // eslint-disable-next-line @typescript-eslint/no-magic-numbers
 const DEFAULT_THUMBNAIL_MAX_SIZE_BYTES = 2 * 1024 * 1024;
 const DATA_URL_BASE64_PATTERN = /^data:[^,]*;base64,(.*)$/s;
@@ -126,7 +133,7 @@ export class BasemapManager {
     return this.withRepresentableProductTypes(res.data as Basemap);
   }
 
-  public async uploadBasemapThumbnail(thumbnailBase64: string, ctx: IContext): Promise<BasemapThumbnail & { width: number; height: number }> {
+  public async uploadBasemapThumbnail(thumbnailBase64: string, ctx: IContext): Promise<BasemapThumbnail> {
     return this.uploadThumbnailBytes(Buffer.from(thumbnailBase64, 'base64'), ctx);
   }
 
@@ -139,24 +146,18 @@ export class BasemapManager {
     return { url: hosted.url };
   }
 
-  private async uploadThumbnailBytes(buffer: Buffer, ctx: IContext): Promise<BasemapThumbnail & { width: number; height: number }> {
+  private async uploadThumbnailBytes(buffer: Buffer, ctx: IContext): Promise<BasemapThumbnail> {
     if (buffer.length > this.thumbnailMaxSizeBytes) {
       throw new Error(`the thumbnail exceeds the maximum allowed size of ${this.thumbnailMaxSizeBytes} bytes`);
     }
-    const sniffed = sniffImage(buffer);
-    if (!sniffed) {
+    const mimeType = sniffImageMimeType(buffer);
+    if (mimeType === undefined) {
       throw new Error('the uploaded file is not a valid PNG or WebP image');
     }
-    if (sniffed.width !== THUMBNAIL_DIMENSION_PIXELS || sniffed.height !== THUMBNAIL_DIMENSION_PIXELS) {
-      throw new Error(
-        `the thumbnail must be exactly ${THUMBNAIL_DIMENSION_PIXELS}x${THUMBNAIL_DIMENSION_PIXELS} pixels, got ${sniffed.width}x${sniffed.height}`
-      );
-    }
 
-    const extension = sniffed.mimeType === 'image/png' ? 'png' : 'webp';
-    const fileName = `${randomUUID()}.${extension}`;
+    const fileName = `${randomUUID()}.${EXTENSION_BY_MIME_TYPE[mimeType]}`;
     const form = new FormData();
-    form.append('file', buffer, { filename: fileName, contentType: sniffed.mimeType });
+    form.append('file', buffer, { filename: fileName, contentType: mimeType });
 
     await requestExecutor(
       { url: `${this.dataService.url}/pvc/upload?path=${encodeURIComponent(THUMBNAIL_UPLOAD_PATH)}`, exposureType: this.dataService.exposureType },
@@ -165,11 +166,7 @@ export class BasemapManager {
       ctx
     );
 
-    return {
-      url: `${this.dataService.url}/pvc/files/${THUMBNAIL_UPLOAD_PATH}/${fileName}`,
-      width: THUMBNAIL_DIMENSION_PIXELS,
-      height: THUMBNAIL_DIMENSION_PIXELS,
-    };
+    return { url: `${this.dataService.url}/pvc/files/${THUMBNAIL_UPLOAD_PATH}/${fileName}` };
   }
 
   private toRestWriteInput(input: BasemapInput): RestBasemapWriteInput {
@@ -231,14 +228,9 @@ export class BasemapManager {
     return {
       ...holder,
       layers: holder.layers.map((layer) => {
-        const source = layer.source as { type?: unknown; uniqueness?: { productType?: string | null } };
+        const source = layer.source as { type?: unknown; uniqueness?: { productType: string } };
         const productType = source.uniqueness?.productType;
-        if (
-          source.type === SourceType.CATALOG_RESOURCE &&
-          productType !== undefined &&
-          productType !== null &&
-          !KNOWN_PRODUCT_TYPES.has(productType)
-        ) {
+        if (source.type === SourceType.CATALOG_RESOURCE && typeof productType === 'string' && !KNOWN_PRODUCT_TYPES.has(productType)) {
           this.logger.warn(`[BasemapManager] layer "${layer.id}" has an unknown productType "${productType}"`);
         }
         return layer;
