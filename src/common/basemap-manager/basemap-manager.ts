@@ -51,6 +51,25 @@ function thumbnailVersion(buffer: Buffer): string {
   return createHash('sha256').update(buffer).digest('hex').slice(0, THUMBNAIL_VERSION_LENGTH);
 }
 
+function toManagedThumbnailPath(url: string, dataServiceUrl: string): string | undefined {
+  const prefix = `${dataServiceUrl}/pvc/files/${THUMBNAIL_UPLOAD_PATH}/`;
+  if (!url.startsWith(prefix)) {
+    return undefined;
+  }
+  const fileName = url.slice(prefix.length).split('#')[0].split('?')[0];
+  if (fileName.length === 0 || fileName.includes('/') || fileName === '.' || fileName === '..') {
+    return undefined;
+  }
+  return `${THUMBNAIL_UPLOAD_PATH}/${decodeURIComponent(fileName)}`;
+}
+
+function toFilePathParam(path: string): string {
+  return path
+    .split('/')
+    .map((segment) => encodeURIComponent(segment))
+    .join('/');
+}
+
 function withVersionParam(url: string, version: string): string {
   const separator = url.includes('?') ? '&' : '?';
   return `${url}${separator}${THUMBNAIL_VERSION_PARAM}=${version}`;
@@ -97,31 +116,72 @@ export class BasemapManager {
     }
     const thumbnail = await this.resolveThumbnail(input.thumbnail, ctx, id);
     const body = this.toRestWriteInput({ ...input, thumbnail }, layers);
-    const res = await requestExecutor({ url: `${this.service.url}/basemaps`, exposureType: this.service.exposureType }, 'POST', { data: body }, ctx);
-    return this.withRepresentableProductTypes(res.data as Basemap);
+    const uploaded = thumbnail.url === input.thumbnail.url ? undefined : thumbnail.url;
+
+    try {
+      const res = await requestExecutor(
+        { url: `${this.service.url}/basemaps`, exposureType: this.service.exposureType },
+        'POST',
+        { data: body },
+        ctx
+      );
+      return this.withRepresentableProductTypes(res.data as Basemap);
+    } catch (error) {
+      await this.deleteThumbnailIfUnreferenced(uploaded, ctx, `create of basemap "${id}" failed`);
+      throw error;
+    }
   }
 
   public async updateBasemap(id: string, input: BasemapInput, ctx: IContext): Promise<Basemap> {
     this.logger.info(`[BasemapManager][updateBasemap] id: ${id}, ${stringifyObject({ name: input.name })}`);
+    const previousUrl = await this.readThumbnailUrl(id, ctx);
     const thumbnail = await this.resolveThumbnail(input.thumbnail, ctx, id);
     const body = this.toRestWriteInput({ ...input, thumbnail });
-    const res = await requestExecutor(
-      { url: `${this.service.url}/basemaps/${encodeURIComponent(id)}`, exposureType: this.service.exposureType },
-      'PUT',
-      { data: body },
-      ctx
-    );
-    return this.withRepresentableProductTypes(res.data as Basemap);
+
+    const previousPath = toManagedThumbnailPath(previousUrl ?? '', this.dataService.url);
+    const nextPath = toManagedThumbnailPath(thumbnail.url, this.dataService.url);
+    const movedToAnotherFile = previousPath !== undefined && previousPath !== nextPath;
+    const uploaded = thumbnail.url === input.thumbnail.url ? undefined : thumbnail.url;
+    const uploadedANewFile = uploaded !== undefined && nextPath !== undefined && nextPath !== previousPath;
+
+    try {
+      const res = await requestExecutor(
+        { url: `${this.service.url}/basemaps/${encodeURIComponent(id)}`, exposureType: this.service.exposureType },
+        'PUT',
+        { data: body },
+        ctx
+      );
+      if (movedToAnotherFile) {
+        await this.deleteThumbnailIfUnreferenced(previousUrl, ctx, `basemap "${id}" updated to a new thumbnail file`);
+      }
+      return this.withRepresentableProductTypes(res.data as Basemap);
+    } catch (error) {
+      if (uploadedANewFile) {
+        await this.deleteThumbnailIfUnreferenced(uploaded, ctx, `update of basemap "${id}" failed`);
+      }
+      throw error;
+    }
   }
 
   public async deleteBasemap(id: string, ctx: IContext): Promise<string> {
     this.logger.info(`[BasemapManager][deleteBasemap] id: ${id}`);
-    await requestExecutor(
-      { url: `${this.service.url}/basemaps/${encodeURIComponent(id)}`, exposureType: this.service.exposureType },
-      'DELETE',
-      {},
-      ctx
-    );
+    const thumbnailUrl = await this.readThumbnailUrl(id, ctx);
+
+    try {
+      await requestExecutor(
+        { url: `${this.service.url}/basemaps/${encodeURIComponent(id)}`, exposureType: this.service.exposureType },
+        'DELETE',
+        {},
+        ctx
+      );
+    } catch (error) {
+      if (await this.basemapIsGone(id, ctx)) {
+        await this.deleteThumbnailIfUnreferenced(thumbnailUrl, ctx, `delete of basemap "${id}" reported an error but succeeded`);
+      }
+      throw error;
+    }
+
+    await this.deleteThumbnailIfUnreferenced(thumbnailUrl, ctx, `basemap "${id}" deleted`);
     return 'ok';
   }
 
@@ -155,6 +215,66 @@ export class BasemapManager {
 
   public async uploadBasemapThumbnail(thumbnailBase64: string, ctx: IContext): Promise<BasemapThumbnail> {
     return this.uploadThumbnailBytes(Buffer.from(thumbnailBase64, 'base64'), ctx);
+  }
+
+  private async deleteThumbnailIfUnreferenced(url: string | undefined, ctx: IContext, reason: string): Promise<void> {
+    if (url === undefined) {
+      return;
+    }
+    const path = toManagedThumbnailPath(url, this.dataService.url);
+    if (path === undefined) {
+      this.logger.debug(`[BasemapManager][cleanup] ${reason}: "${url}" is not a managed thumbnail - left alone`);
+      return;
+    }
+
+    try {
+      const referencedBy = await this.findBasemapsReferencing(path, ctx);
+      if (referencedBy.length > 0) {
+        this.logger.info(`[BasemapManager][cleanup] ${reason}: "${path}" is still used by basemap(s) ${referencedBy.join(', ')} - kept`);
+        return;
+      }
+
+      await requestExecutor(
+        { url: `${this.dataService.url}/pvc/files/${toFilePathParam(path)}`, exposureType: this.dataService.exposureType },
+        'DELETE',
+        {},
+        ctx
+      );
+      this.logger.info(`[BasemapManager][cleanup] ${reason}: deleted "${path}"`);
+    } catch (error) {
+      this.logger.error(`[BasemapManager][cleanup] ${reason}: failed to delete "${path}" - leaving it on the pvc: ${String(error)}`);
+    }
+  }
+
+  private async findBasemapsReferencing(path: string, ctx: IContext): Promise<string[]> {
+    const res = await requestExecutor({ url: `${this.service.url}/basemaps`, exposureType: this.service.exposureType }, 'GET', {}, ctx);
+    return (res.data as { id: string; thumbnail?: { url?: string } }[])
+      .filter((basemap) => toManagedThumbnailPath(basemap.thumbnail?.url ?? '', this.dataService.url) === path)
+      .map((basemap) => basemap.id);
+  }
+
+  private async readThumbnailUrl(id: string, ctx: IContext): Promise<string | undefined> {
+    try {
+      const res = await requestExecutor(
+        { url: `${this.service.url}/basemaps/${encodeURIComponent(id)}`, exposureType: this.service.exposureType },
+        'GET',
+        {},
+        ctx
+      );
+      return (res.data as { thumbnail?: { url?: string } }).thumbnail?.url;
+    } catch (error) {
+      this.logger.warn(`[BasemapManager][cleanup] could not read the current thumbnail of basemap "${id}": ${String(error)}`);
+      return undefined;
+    }
+  }
+
+  private async basemapIsGone(id: string, ctx: IContext): Promise<boolean> {
+    try {
+      return !(await this.basemapExists(id, ctx));
+    } catch (error) {
+      this.logger.warn(`[BasemapManager][cleanup] could not confirm whether basemap "${id}" still exists: ${String(error)}`);
+      return false;
+    }
   }
 
   private async basemapExists(id: string, ctx: IContext): Promise<boolean> {
