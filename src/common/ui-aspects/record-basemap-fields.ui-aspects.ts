@@ -28,14 +28,6 @@ export const basemapRecordUIAspects = {
     label: 'field-names.basemap.thumbnail.url',
     order: 10,
   },
-  'basemapthumbnail.width': {
-    label: 'field-names.basemap.thumbnail.width',
-    order: 11,
-  },
-  'basemapthumbnail.height': {
-    label: 'field-names.basemap.thumbnail.height',
-    order: 12,
-  },
   'basemaplayer.id': {
     label: 'field-names.basemap.layer.id',
     order: 20,
