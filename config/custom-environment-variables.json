@@ -97,8 +97,8 @@
   "dataService": {
     "url": "DATA_SERVICE_URL"
   },
-  "thumbnailUpload": {
-    "maxSizeBytes": "THUMBNAIL_MAX_SIZE_BYTES"
+  "uploadLimits": {
+    "maxSizeBytes": "UPLOAD_MAX_SIZE_BYTES"
   },
   "jobServices": {
     "common": {

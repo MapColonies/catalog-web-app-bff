@@ -76,18 +76,4 @@ export class BasemapResolver {
       throw err;
     }
   }
-
-  @Mutation(() => Basemap)
-  public async validateBasemapImport(
-    @Arg('fileBase64') fileBase64: string,
-    @Arg('filename') filename: string,
-    @Ctx() ctx: IContext
-  ): Promise<Basemap> {
-    try {
-      return await this.basemapManager.validateBasemapImport(fileBase64, filename, ctx);
-    } catch (err) {
-      this.logger.error(`[BasemapManager][validateBasemapImport][ERROR] ${extractErrorMessage(err)}`);
-      throw err;
-    }
-  }
 }
