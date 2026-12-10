@@ -2,7 +2,7 @@ openapi: 3.0.1
 info:
   title: Catalog Web App BFF
   description: BFF API for catalog (web) UI
-  version: 4.7.1
+  version: 4.7.2
   license:
     name: MIT
     url: https://opensource.org/licenses/MIT
@@ -155,9 +155,10 @@ paths:
       tags:
         - api
       summary: >-
-        stream a basemap export package (ZIP) to basemap-management for validation, as
-        multipart/form-data. Nothing is persisted and no thumbnail is uploaded - the reviewed basemap
-        is returned as JSON, its catalog layers resolved against this environment.
+        stream a basemap export package (ZIP) to basemap-management for
+        validation, as multipart/form-data. Nothing is persisted and no
+        thumbnail is uploaded - the reviewed basemap is returned as JSON, its
+        catalog layers resolved against this environment.
       requestBody:
         required: true
         content:
@@ -169,9 +170,9 @@ paths:
                   type: string
                   format: binary
                   description: >-
-                    The basemap export ZIP package. The part is NOT parsed here - the body is piped
-                    to basemap-management as it arrives, and basemap-management rejects a request
-                    that is missing it.
+                    The basemap export ZIP package. The part is NOT parsed here
+                    - the body is piped to basemap-management as it arrives, and
+                    basemap-management rejects a request that is missing it.
       responses:
         '200':
           description: OK
@@ -188,7 +189,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/res'
         '413':
-          description: PAYLOAD TOO LARGE - the package is over this service's import size limit
+          description: >-
+            PAYLOAD TOO LARGE - the package is over this service's import size
+            limit
           content:
             application/json:
               schema:
@@ -210,7 +213,9 @@ paths:
       operationId: getBasemapExport
       tags:
         - api
-      summary: stream a basemap's export package (ZIP) from basemap-management straight to the client as a file download
+      summary: >-
+        stream a basemap's export package (ZIP) from basemap-management straight
+        to the client as a file download
       parameters:
         - name: basemapId
           in: path
@@ -222,7 +227,9 @@ paths:
           description: OK
           headers:
             Content-Disposition:
-              description: The `attachment` disposition produced by basemap-management, naming the package after the basemap. Passed through untouched.
+              description: >-
+                The `attachment` disposition produced by basemap-management,
+                naming the package after the basemap. Passed through untouched.
               schema:
                 type: string
           content:

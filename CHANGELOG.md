@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [4.7.2](https://github.com/MapColonies/catalog-web-app-bff/compare/v4.7.1...v4.7.2) (2026-12-10)
+
+
+### Bug Fixes
+
+* basemap import as multipart streaming ([#369](https://github.com/MapColonies/catalog-web-app-bff/issues/369)) ([9646485](https://github.com/MapColonies/catalog-web-app-bff/commit/96464859226056287904b540865ab148873b40f3))
+* cache busting ([#366](https://github.com/MapColonies/catalog-web-app-bff/issues/366)) ([8995d96](https://github.com/MapColonies/catalog-web-app-bff/commit/8995d969672af66be97517fab3f0a07c486ef05a))
+* delete thumbnail ([#367](https://github.com/MapColonies/catalog-web-app-bff/issues/367)) ([4ba50c9](https://github.com/MapColonies/catalog-web-app-bff/commit/4ba50c9e3d5503a77ca0a8674ce171db5648019a))
+* export ([#368](https://github.com/MapColonies/catalog-web-app-bff/issues/368)) ([f843344](https://github.com/MapColonies/catalog-web-app-bff/commit/f84334427e2c91f45f55c8f2d648323085ab01cb))
+* import as multipart streaming ([1d1c840](https://github.com/MapColonies/catalog-web-app-bff/commit/1d1c840700f424f13b1fea21020ebf211face3ba))
+* move sniffing and basemapID generation to app-shared ([#364](https://github.com/MapColonies/catalog-web-app-bff/issues/364)) ([71ad96e](https://github.com/MapColonies/catalog-web-app-bff/commit/71ad96eb6aef3a651b6822f81e230a61c0bf3e35))
+
 ## [4.7.1](https://github.com/MapColonies/catalog-web-app-bff/compare/v4.7.0...v4.7.1) (2026-12-02)
 
 
