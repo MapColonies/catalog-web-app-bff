@@ -5,19 +5,54 @@ import { StatusCodes } from 'http-status-codes';
 import { container, injectable } from 'tsyringe';
 import { Logger } from '@map-colonies/js-logger';
 import { RecordType } from '@map-colonies/types';
+import { BasemapManager } from '../common/basemap-manager/basemap-manager';
 import { Services } from '../common/constants';
 import { StorageExplorerManager } from '../common/storage-explorer-manager/storage-explorer-manager';
 import { extractErrorMessage } from '../utils';
+
+const FORWARDED_EXPORT_HEADERS = ['content-type', 'content-disposition', 'content-length'] as const;
+const FALLBACK_EXPORT_CONTENT_TYPE = 'application/zip';
 
 @injectable()
 export class StreamingController {
   private readonly logger: Logger;
   private readonly storageExplorerManager: StorageExplorerManager;
+  private readonly basemapManager: BasemapManager;
 
   public constructor() {
     this.logger = container.resolve(Services.LOGGER);
     this.storageExplorerManager = container.resolve(StorageExplorerManager);
+    this.basemapManager = container.resolve(BasemapManager);
   }
+
+  public getBasemapExport = async (req: Request, res: Response): Promise<void> => {
+    const { basemapId } = req.params;
+    try {
+      const ctx = { requestHeaders: req.headers };
+      const response = await this.basemapManager.streamBasemapExport(basemapId, ctx);
+
+      const upstreamHeaders = response.headers as Record<string, string | undefined>;
+      FORWARDED_EXPORT_HEADERS.forEach((header) => {
+        const value = upstreamHeaders[header];
+        if (value !== undefined) {
+          res.setHeader(header, value);
+        }
+      });
+      if (upstreamHeaders['content-type'] === undefined) {
+        res.setHeader('content-type', FALLBACK_EXPORT_CONTENT_TYPE);
+      }
+
+      response.data.on('error', (streamErr) => {
+        this.logger.error('[Streaming][getBasemapExport][ERROR]: %s', streamErr.message);
+        res.destroy(streamErr);
+      });
+
+      response.data.pipe(res);
+    } catch (err) {
+      this.logger.error(`[Streaming][getBasemapExport][ERROR] id: ${basemapId} ${extractErrorMessage(err)}`);
+      await this.handleError(err, res);
+    }
+  };
 
   public getZipShapefile = async (req: Request, res: Response): Promise<void> => {
     try {

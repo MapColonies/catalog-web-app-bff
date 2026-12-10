@@ -5,7 +5,7 @@ import { BasemapManager } from '../../common/basemap-manager/basemap-manager';
 import { Services } from '../../common/constants';
 import { IContext } from '../../common/interfaces';
 import { extractErrorMessage } from '../../utils';
-import { Basemap, BasemapExportPackage, BasemapInput, BasemapThumbnail } from '../basemap';
+import { Basemap, BasemapInput, BasemapThumbnail } from '../basemap';
 
 @Resolver()
 export class BasemapResolver {
@@ -73,16 +73,6 @@ export class BasemapResolver {
       return await this.basemapManager.deleteBasemap(id, ctx);
     } catch (err) {
       this.logger.error(`[BasemapManager][deleteBasemap][ERROR] ${extractErrorMessage(err)}`);
-      throw err;
-    }
-  }
-
-  @Query(() => BasemapExportPackage)
-  public async exportBasemap(@Arg('id') id: string, @Ctx() ctx: IContext): Promise<BasemapExportPackage> {
-    try {
-      return await this.basemapManager.exportBasemap(id, ctx);
-    } catch (err) {
-      this.logger.error(`[BasemapManager][exportBasemap][ERROR] ${extractErrorMessage(err)}`);
       throw err;
     }
   }

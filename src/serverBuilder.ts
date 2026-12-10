@@ -54,7 +54,7 @@ export class ServerBuilder {
     // eslint-disable-next-line @typescript-eslint/ban-ts-comment
     // @ts-ignore
     this.serverInstance.use(httpLogger({ logger: this.logger, customLogLevel }));
-    this.serverInstance.use(cors());
+    this.serverInstance.use(cors({ exposedHeaders: ['Content-Disposition'] }));
     if (this.config.get<boolean>('server.response.compression.enabled')) {
       this.serverInstance.use(compression(this.config.get<compression.CompressionFilter>('server.response.compression.options')));
     }
