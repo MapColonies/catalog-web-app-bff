@@ -16,6 +16,11 @@ export const streamingRouter = (): Router => {
       res.send(error);
     });
   });
+  router.get('/basemaps/:basemapId/export', (req, res) => {
+    controller.getBasemapExport(req, res).catch((err) => {
+      res.status(StatusCodes.INTERNAL_SERVER_ERROR).send(err);
+    });
+  });
   // router.post('/file', (req, res) => {
   //   controller.writeStreamFile(req, res).catch((err) => {
   //     res.status(StatusCodes.INTERNAL_SERVER_ERROR).send(err);

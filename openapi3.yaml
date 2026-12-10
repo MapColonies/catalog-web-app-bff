@@ -149,6 +149,49 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/error'
+  /api/basemaps/{basemapId}/export:
+    get:
+      operationId: getBasemapExport
+      tags:
+        - api
+      summary: stream a basemap's export package (ZIP) from basemap-management straight to the client as a file download
+      parameters:
+        - name: basemapId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+          headers:
+            Content-Disposition:
+              description: The `attachment` disposition produced by basemap-management, naming the package after the basemap. Passed through untouched.
+              schema:
+                type: string
+          content:
+            application/zip:
+              schema:
+                type: string
+                format: binary
+        '400':
+          description: BAD REQUEST
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/res'
+        '404':
+          description: NOT FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/res'
+        '500':
+          description: INTERNAL SERVER ERROR
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
   /callback/task:
     post:
       operationId: taskUpdateCallback

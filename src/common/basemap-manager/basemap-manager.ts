@@ -1,4 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
+import type { Readable } from 'node:stream';
+import type { AxiosResponse } from 'axios';
 import FormData from 'form-data';
 import { inject, singleton } from 'tsyringe';
 import {
@@ -13,7 +15,6 @@ import { ProductType, Domain as RestDomain } from '@map-colonies/types';
 import { StatusCodes } from 'http-status-codes';
 import {
   Basemap,
-  BasemapExportPackage,
   BasemapInput,
   BasemapLayerInput,
   BasemapLayerSourceInput,
@@ -33,9 +34,6 @@ interface ILayersHolder {
 }
 
 const KNOWN_PRODUCT_TYPES = new Set<string>(Object.values(ProductType));
-const DEFAULT_EXPORT_FILENAME = 'basemap.zip';
-const CONTENT_DISPOSITION_FILENAME_PATTERN = /filename="?([^";]+)"?/i;
-const SAFE_FILENAME_PATTERN = /^[\w.\- ]+\.zip$/i;
 const THUMBNAIL_UPLOAD_PATH = 'basemaps/thumbnails';
 const EXTENSION_BY_MIME_TYPE: Record<ImageMimeType, string> = {
   'image/png': 'png',
@@ -185,17 +183,14 @@ export class BasemapManager {
     return 'ok';
   }
 
-  public async exportBasemap(id: string, ctx: IContext): Promise<BasemapExportPackage> {
-    this.logger.info(`[BasemapManager][exportBasemap] id: ${id}`);
-    const res = await requestExecutor(
+  public async streamBasemapExport(id: string, ctx: IContext): Promise<AxiosResponse<Readable>> {
+    this.logger.info(`[BasemapManager][streamBasemapExport] id: ${id}`);
+    return requestExecutor(
       { url: `${this.service.url}/basemaps/${encodeURIComponent(id)}/export`, exposureType: this.service.exposureType },
       'GET',
-      { responseType: 'arraybuffer' },
+      { responseType: 'stream', headers: { 'x-client-response-type': 'stream' } },
       ctx
-    );
-    const contentBase64 = Buffer.from(res.data as ArrayBuffer).toString('base64');
-    const filename = this.resolveExportFilename(res.headers as Record<string, string> | undefined);
-    return { filename, contentBase64 };
+    ) as Promise<AxiosResponse<Readable>>;
   }
 
   public async validateBasemapImport(fileBase64: string, filename: string, ctx: IContext): Promise<Basemap> {
@@ -397,12 +392,5 @@ export class BasemapManager {
         return layer;
       }),
     };
-  }
-
-  private resolveExportFilename(headers: Record<string, string> | undefined): string {
-    const contentDisposition = headers?.['content-disposition'];
-    const match = contentDisposition !== undefined ? CONTENT_DISPOSITION_FILENAME_PATTERN.exec(contentDisposition) : null;
-    const candidate = match?.[1];
-    return candidate !== undefined && SAFE_FILENAME_PATTERN.test(candidate) ? candidate : DEFAULT_EXPORT_FILENAME;
   }
 }

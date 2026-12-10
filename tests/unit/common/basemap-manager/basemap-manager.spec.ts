@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { Readable } from 'node:stream';
 import { AxiosRequestConfig, AxiosResponse } from 'axios';
 import { Logger } from '@map-colonies/js-logger';
 import { generateBasemapId } from '@map-colonies/app-shared/node';
@@ -947,40 +948,43 @@ describe('BasemapManager', () => {
     });
   });
 
-  describe('exportBasemap', () => {
-    it('base64-encodes the arraybuffer response and uses the Content-Disposition filename when safe', async () => {
-      const buffer = Buffer.from('zip-bytes');
+  describe('streamBasemapExport', () => {
+    it('asks basemap-management for the export as a stream, so the ZIP is never buffered or re-encoded here', async () => {
+      const upstream = Readable.from([Buffer.from('zip-bytes')]);
       mockedRequestExecutor.mockResolvedValueOnce(
-        axiosRes(buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength), {
-          'content-disposition': 'attachment; filename="my-export.zip"',
-        })
+        axiosRes(upstream, { 'content-type': 'application/zip', 'content-disposition': 'attachment; filename="my-export.zip"' })
       );
 
-      const result = await manager.exportBasemap('1', CTX);
+      const result = await manager.streamBasemapExport('1', CTX);
 
-      expect(result.contentBase64).toBe(buffer.toString('base64'));
-      expect(result.filename).toBe('my-export.zip');
-      expect(mockedRequestExecutor.mock.calls[0][0].url).toBe('http://basemap-api/basemaps/1/export');
-      expect(mockedRequestExecutor.mock.calls[0][2]).toEqual({ responseType: 'arraybuffer' });
+      expect(result.data).toBe(upstream);
+      expect(result.headers).toEqual({ 'content-type': 'application/zip', 'content-disposition': 'attachment; filename="my-export.zip"' });
+      expect(mockedRequestExecutor.mock.calls[0][0]).toEqual({ url: 'http://basemap-api/basemaps/1/export', exposureType: SERVICE.exposureType });
+      expect(mockedRequestExecutor.mock.calls[0][1]).toBe('GET');
+      expect(mockedRequestExecutor.mock.calls[0][2]).toEqual({ responseType: 'stream', headers: { 'x-client-response-type': 'stream' } });
     });
 
-    it('falls back to the default filename when Content-Disposition is absent or unsafe', async () => {
-      const buffer = Buffer.from('zip-bytes');
-      mockedRequestExecutor.mockResolvedValueOnce(
-        axiosRes(buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength), {
-          'content-disposition': 'attachment; filename="../../etc/passwd"',
-        })
-      );
+    it('forwards the request context, so authentication is preserved on the way to basemap-management', async () => {
+      const ctx: IContext = { requestHeaders: { origin: 'https://catalog.example.com' } };
+      mockedRequestExecutor.mockResolvedValueOnce(axiosRes(Readable.from([])));
 
-      const result = await manager.exportBasemap('1', CTX);
+      await manager.streamBasemapExport('1', ctx);
 
-      expect(result.filename).toBe('basemap.zip');
+      expect(mockedRequestExecutor.mock.calls[0][3]).toBe(ctx);
+    });
+
+    it('encodes the basemap id into the upstream path', async () => {
+      mockedRequestExecutor.mockResolvedValueOnce(axiosRes(Readable.from([])));
+
+      await manager.streamBasemapExport('a/b c', CTX);
+
+      expect(mockedRequestExecutor.mock.calls[0][0].url).toBe('http://basemap-api/basemaps/a%2Fb%20c/export');
     });
 
     it('propagates upstream errors', async () => {
       mockedRequestExecutor.mockRejectedValueOnce(new Error('upstream export failed'));
 
-      await expect(manager.exportBasemap('1', CTX)).rejects.toThrow('upstream export failed');
+      await expect(manager.streamBasemapExport('1', CTX)).rejects.toThrow('upstream export failed');
     });
   });
 
