@@ -111,7 +111,7 @@
     "url": "https://data-service-url",
     "exposureType": "SERVICE"
   },
-  "thumbnailUpload": {
+  "uploadLimits": {
     "maxSizeBytes": 2097152
   },
   "jobServices": {
