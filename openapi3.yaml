@@ -149,6 +149,62 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/error'
+  /api/basemaps/import/validate:
+    post:
+      operationId: validateBasemapImport
+      tags:
+        - api
+      summary: >-
+        stream a basemap export package (ZIP) to basemap-management for validation, as
+        multipart/form-data. Nothing is persisted and no thumbnail is uploaded - the reviewed basemap
+        is returned as JSON, its catalog layers resolved against this environment.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                package:
+                  type: string
+                  format: binary
+                  description: >-
+                    The basemap export ZIP package. The part is NOT parsed here - the body is piped
+                    to basemap-management as it arrives, and basemap-management rejects a request
+                    that is missing it.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+                description: The reviewed basemap, as returned by basemap-management.
+        '400':
+          description: BAD REQUEST
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/res'
+        '413':
+          description: PAYLOAD TOO LARGE - the package is over this service's import size limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/res'
+        '415':
+          description: UNSUPPORTED MEDIA TYPE - the request body is not multipart/form-data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/res'
+        '500':
+          description: INTERNAL SERVER ERROR
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/error'
   /api/basemaps/{basemapId}/export:
     get:
       operationId: getBasemapExport

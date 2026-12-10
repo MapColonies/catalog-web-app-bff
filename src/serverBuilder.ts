@@ -64,7 +64,7 @@ export class ServerBuilder {
     const serverBasePath = this.config.get<string>('server.basePath');
     const spec = fs.readFileSync(apiSpecPath, 'utf8').replace(/\${BASE_PATH}/g, serverBasePath || "''");
     fs.writeFileSync(path.join(this.openapiSpecFolder, apiSpecPath), spec, 'utf8');
-    this.serverInstance.use(OpenApiMiddleware({ apiSpec: apiSpecPath, validateRequests: true, ignorePaths: ignorePathRegex }));
+    this.serverInstance.use(OpenApiMiddleware({ apiSpec: apiSpecPath, validateRequests: true, ignorePaths: ignorePathRegex, fileUploader: false }));
   }
 
   private buildRoutes(): void {

@@ -19,15 +19,16 @@ const mockedRequestExecutor = requestExecutor as unknown as jest.Mock<Promise<Ax
 
 const SERVICE: IService = { url: 'http://basemap-api', exposureType: 'SERVICE' };
 const DATA_SERVICE: IService = { url: 'http://data-service', exposureType: 'SERVICE' };
-const THUMBNAIL_MAX_SIZE_BYTES = 2 * 1024 * 1024;
+const UPLOAD_MAX_SIZE_BYTES = 2 * 1024 * 1024;
+const MULTIPART_CONTENT_TYPE = 'multipart/form-data; boundary=----formBoundary';
 const CTX: IContext = { requestHeaders: {} };
 
 function configGet(key: string): unknown {
   if (key === 'dataService') {
     return DATA_SERVICE;
   }
-  if (key === 'thumbnailUpload.maxSizeBytes') {
-    return THUMBNAIL_MAX_SIZE_BYTES;
+  if (key === 'uploadLimits.maxSizeBytes') {
+    return UPLOAD_MAX_SIZE_BYTES;
   }
   return SERVICE;
 }
@@ -212,7 +213,7 @@ describe('BasemapManager', () => {
         })
       );
 
-      const review = await manager.validateBasemapImport(Buffer.from('zip').toString('base64'), 'package.zip', CTX);
+      const review = await manager.streamBasemapImportValidation(Readable.from([Buffer.from('zip')]), MULTIPART_CONTENT_TYPE, 3, CTX);
 
       expect(review.layers).toEqual([catalogLayer('NotARealProductType')]);
     });
@@ -660,7 +661,7 @@ describe('BasemapManager', () => {
     });
 
     it('rejects a thumbnail exceeding the configured maximum size', async () => {
-      const oversized = Buffer.concat([buildPngBuffer(128, 128), Buffer.alloc(THUMBNAIL_MAX_SIZE_BYTES)]);
+      const oversized = Buffer.concat([buildPngBuffer(128, 128), Buffer.alloc(UPLOAD_MAX_SIZE_BYTES)]);
 
       await expect(manager.uploadBasemapThumbnail(oversized.toString('base64'), CTX)).rejects.toThrow(/exceeds the maximum allowed size/);
       expect(mockedRequestExecutor).not.toHaveBeenCalled();
@@ -668,9 +669,9 @@ describe('BasemapManager', () => {
 
     it('accepts a thumbnail exactly at the configured maximum size', async () => {
       const png = buildPngBuffer(128, 128);
-      const atLimit = Buffer.concat([png, Buffer.alloc(THUMBNAIL_MAX_SIZE_BYTES - png.length)]);
+      const atLimit = Buffer.concat([png, Buffer.alloc(UPLOAD_MAX_SIZE_BYTES - png.length)]);
 
-      expect(atLimit).toHaveLength(THUMBNAIL_MAX_SIZE_BYTES);
+      expect(atLimit).toHaveLength(UPLOAD_MAX_SIZE_BYTES);
 
       mockedRequestExecutor.mockResolvedValueOnce(axiosRes('ok'));
 
@@ -681,7 +682,7 @@ describe('BasemapManager', () => {
 
     it('rejects a thumbnail one byte over the configured maximum size', async () => {
       const png = buildPngBuffer(128, 128);
-      const overLimit = Buffer.concat([png, Buffer.alloc(THUMBNAIL_MAX_SIZE_BYTES - png.length + 1)]);
+      const overLimit = Buffer.concat([png, Buffer.alloc(UPLOAD_MAX_SIZE_BYTES - png.length + 1)]);
 
       await expect(manager.uploadBasemapThumbnail(overLimit.toString('base64'), CTX)).rejects.toThrow(/exceeds the maximum allowed size/);
       expect(mockedRequestExecutor).not.toHaveBeenCalled();
@@ -988,22 +989,31 @@ describe('BasemapManager', () => {
     });
   });
 
-  describe('validateBasemapImport', () => {
-    it('forwards the decoded file as multipart/form-data and passes through the reviewed Basemap as-is', async () => {
+  describe('streamBasemapImportValidation', () => {
+    it("forwards the multipart stream as-is, under the caller's content-type, and passes the reviewed Basemap through", async () => {
       const previewThumbnail = { url: `data:image/png;base64,${VALID_PNG_THUMBNAIL_BASE64}` };
       mockedRequestExecutor.mockResolvedValueOnce(
         axiosRes({ id: 'DUMMY', name: 'imported', isCurrent: false, isForPreview: false, thumbnail: previewThumbnail, layers: [] })
       );
 
-      const fileBase64 = Buffer.from('zip-bytes').toString('base64');
-      const result = await manager.validateBasemapImport(fileBase64, 'package.zip', CTX);
+      const packageStream = Readable.from([Buffer.from('zip-bytes')]);
+      const result = await manager.streamBasemapImportValidation(packageStream, MULTIPART_CONTENT_TYPE, 9, CTX);
 
       expect(result).toEqual({ id: 'DUMMY', name: 'imported', isCurrent: false, isForPreview: false, thumbnail: previewThumbnail, layers: [] });
       expect(mockedRequestExecutor).toHaveBeenCalledTimes(1);
       const call = mockedRequestExecutor.mock.calls[0];
       expect(call[0].url).toBe('http://basemap-api/basemaps/import/validate');
       expect(call[1]).toBe('POST');
-      expect(call[2].headers).toBeDefined();
+      expect(call[2].data).toBe(packageStream);
+      expect(call[2].headers).toEqual({ 'content-type': MULTIPART_CONTENT_TYPE, 'content-length': '9' });
+    });
+
+    it('omits content-length when the caller could not declare one, leaving the body chunked', async () => {
+      mockedRequestExecutor.mockResolvedValueOnce(axiosRes({ id: 'DUMMY', name: 'imported', layers: [] }));
+
+      await manager.streamBasemapImportValidation(Readable.from([Buffer.from('zip')]), MULTIPART_CONTENT_TYPE, undefined, CTX);
+
+      expect(mockedRequestExecutor.mock.calls[0][2].headers).toEqual({ 'content-type': MULTIPART_CONTENT_TYPE });
     });
 
     it('passes the preview thumbnail through as-is (data URL), without uploading or hosting anything', async () => {
@@ -1012,7 +1022,7 @@ describe('BasemapManager', () => {
         axiosRes({ id: 'DUMMY', name: 'imported', isCurrent: false, isForPreview: false, thumbnail: previewThumbnail, layers: [] })
       );
 
-      const result = await manager.validateBasemapImport(Buffer.from('zip').toString('base64'), 'package.zip', CTX);
+      const result = await manager.streamBasemapImportValidation(Readable.from([Buffer.from('zip')]), MULTIPART_CONTENT_TYPE, 3, CTX);
 
       expect(mockedRequestExecutor).toHaveBeenCalledTimes(1);
       expect(mockedRequestExecutor.mock.calls[0][0].url).toBe('http://basemap-api/basemaps/import/validate');
@@ -1022,7 +1032,9 @@ describe('BasemapManager', () => {
     it('propagates upstream validation errors', async () => {
       mockedRequestExecutor.mockRejectedValueOnce(new Error('invalid package'));
 
-      await expect(manager.validateBasemapImport('ZmFrZQ==', 'package.zip', CTX)).rejects.toThrow('invalid package');
+      await expect(manager.streamBasemapImportValidation(Readable.from([Buffer.from('zip')]), MULTIPART_CONTENT_TYPE, 3, CTX)).rejects.toThrow(
+        'invalid package'
+      );
     });
   });
 });

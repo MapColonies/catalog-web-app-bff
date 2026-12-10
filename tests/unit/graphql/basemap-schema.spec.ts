@@ -225,12 +225,13 @@ describe('Basemap GraphQL schema', () => {
     expect(uploadField?.args.map((arg) => arg.name)).toEqual(['base64']);
   });
 
-  it('reuses the generated Basemap type for import validation, instead of a separate ImportReview type', () => {
+  it('exposes no import-validation mutation: the package travels over the REST multipart route instead', () => {
     const mutationType = schema.getMutationType();
-    const validateField = mutationType?.getFields().validateBasemapImport;
 
-    expect(validateField?.type.toString()).toBe('Basemap!');
-    expect(validateField?.args.map((arg) => arg.name)).toEqual(['filename', 'fileBase64']);
+    expect(mutationType?.getFields().validateBasemapImport).toBeUndefined();
+    expect(Object.keys(mutationType?.getFields() ?? {})).toEqual(
+      expect.arrayContaining(['createBasemap', 'updateBasemap', 'deleteBasemap', 'uploadBasemapThumbnail'])
+    );
   });
 
   describe('unrecognized productType through a real BasemapManager and a real graphql() execution', () => {

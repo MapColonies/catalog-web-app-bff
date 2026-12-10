@@ -40,7 +40,7 @@ const EXTENSION_BY_MIME_TYPE: Record<ImageMimeType, string> = {
   'image/webp': 'webp',
 };
 // eslint-disable-next-line @typescript-eslint/no-magic-numbers
-const DEFAULT_THUMBNAIL_MAX_SIZE_BYTES = 2 * 1024 * 1024;
+const DEFAULT_UPLOAD_MAX_SIZE_BYTES = 2 * 1024 * 1024;
 const DATA_URL_BASE64_PATTERN = /^data:[^,]*;base64,(.*)$/s;
 const THUMBNAIL_VERSION_PARAM = 'v';
 const THUMBNAIL_VERSION_LENGTH = 16;
@@ -77,13 +77,17 @@ function withVersionParam(url: string, version: string): string {
 export class BasemapManager {
   private readonly service: IService;
   private readonly dataService: IService;
-  private readonly thumbnailMaxSizeBytes: number;
+  private readonly uploadMaxSizeBytes: number;
 
   public constructor(@inject(Services.CONFIG) private readonly config: IConfig, @inject(Services.LOGGER) private readonly logger: Logger) {
     this.service = this.config.get('basemapService');
     this.dataService = this.config.get('dataService');
-    const configuredMaxSize = Number(this.config.get('thumbnailUpload.maxSizeBytes'));
-    this.thumbnailMaxSizeBytes = Number.isFinite(configuredMaxSize) && configuredMaxSize > 0 ? configuredMaxSize : DEFAULT_THUMBNAIL_MAX_SIZE_BYTES;
+    const configuredMaxSize = Number(this.config.get('uploadLimits.maxSizeBytes'));
+    this.uploadMaxSizeBytes = Number.isFinite(configuredMaxSize) && configuredMaxSize > 0 ? configuredMaxSize : DEFAULT_UPLOAD_MAX_SIZE_BYTES;
+  }
+
+  public get maxUploadSizeBytes(): number {
+    return this.uploadMaxSizeBytes;
   }
 
   public async getBasemaps(ctx: IContext): Promise<Basemap[]> {
@@ -193,16 +197,22 @@ export class BasemapManager {
     ) as Promise<AxiosResponse<Readable>>;
   }
 
-  public async validateBasemapImport(fileBase64: string, filename: string, ctx: IContext): Promise<Basemap> {
-    this.logger.info(`[BasemapManager][validateBasemapImport] filename: ${filename}`);
-    const buffer = Buffer.from(fileBase64, 'base64');
-    const form = new FormData();
-    form.append('package', buffer, { filename, contentType: 'application/zip' });
+  public async streamBasemapImportValidation(
+    packageStream: Readable,
+    contentType: string,
+    contentLength: number | undefined,
+    ctx: IContext
+  ): Promise<Basemap> {
+    this.logger.info(`[BasemapManager][streamBasemapImportValidation] contentLength: ${contentLength ?? 'unknown'}`);
+    const headers: Record<string, string> = { 'content-type': contentType };
+    if (contentLength !== undefined) {
+      headers['content-length'] = String(contentLength);
+    }
 
     const res = await requestExecutor(
       { url: `${this.service.url}/basemaps/import/validate`, exposureType: this.service.exposureType },
       'POST',
-      { data: form, headers: form.getHeaders() },
+      { data: packageStream, headers, maxBodyLength: Infinity, maxContentLength: Infinity },
       ctx
     );
     return this.withRepresentableProductTypes(res.data as Basemap);
@@ -299,8 +309,8 @@ export class BasemapManager {
   }
 
   private async uploadThumbnailBytes(buffer: Buffer, ctx: IContext, basemapId?: string): Promise<BasemapThumbnail> {
-    if (buffer.length > this.thumbnailMaxSizeBytes) {
-      throw new Error(`the thumbnail exceeds the maximum allowed size of ${this.thumbnailMaxSizeBytes} bytes`);
+    if (buffer.length > this.uploadMaxSizeBytes) {
+      throw new Error(`the thumbnail exceeds the maximum allowed size of ${this.uploadMaxSizeBytes} bytes`);
     }
     const mimeType = sniffImageMimeType(buffer);
     if (mimeType === undefined) {

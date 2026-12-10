@@ -1,4 +1,4 @@
-import { Readable, Stream } from 'stream';
+import { Readable, Stream, Transform } from 'stream';
 import axios from 'axios';
 import { Request, Response } from 'express';
 import { StatusCodes } from 'http-status-codes';
@@ -12,6 +12,28 @@ import { extractErrorMessage } from '../utils';
 
 const FORWARDED_EXPORT_HEADERS = ['content-type', 'content-disposition', 'content-length'] as const;
 const FALLBACK_EXPORT_CONTENT_TYPE = 'application/zip';
+const MULTIPART_CONTENT_TYPE = 'multipart/form-data';
+
+class PackageTooLargeError extends Error {
+  public constructor(public readonly maxBytes: number) {
+    super(`the import package exceeds the maximum allowed size of ${maxBytes} bytes`);
+    this.name = 'PackageTooLargeError';
+  }
+}
+
+function sizeLimitStream(maxBytes: number): Transform {
+  let seenBytes = 0;
+  return new Transform({
+    transform(chunk: Buffer, _encoding, callback): void {
+      seenBytes += chunk.length;
+      if (seenBytes > maxBytes) {
+        callback(new PackageTooLargeError(maxBytes));
+        return;
+      }
+      callback(null, chunk);
+    },
+  });
+}
 
 @injectable()
 export class StreamingController {
@@ -50,6 +72,50 @@ export class StreamingController {
       response.data.pipe(res);
     } catch (err) {
       this.logger.error(`[Streaming][getBasemapExport][ERROR] id: ${basemapId} ${extractErrorMessage(err)}`);
+      await this.handleError(err, res);
+    }
+  };
+
+  public postBasemapImportValidation = async (req: Request, res: Response): Promise<void> => {
+    const maxBytes = this.basemapManager.maxUploadSizeBytes;
+    const contentType = req.headers['content-type'];
+
+    if (contentType?.toLowerCase().includes(MULTIPART_CONTENT_TYPE) !== true) {
+      this.drain(req);
+      res.status(StatusCodes.UNSUPPORTED_MEDIA_TYPE).send({ message: `basemap import expects a ${MULTIPART_CONTENT_TYPE} request body` });
+      return;
+    }
+
+    const declaredLength = Number(req.headers['content-length']);
+    const hasDeclaredLength = Number.isFinite(declaredLength) && declaredLength >= 0;
+    if (hasDeclaredLength && declaredLength > maxBytes) {
+      this.drain(req);
+      res.status(StatusCodes.REQUEST_TOO_LONG).send({ message: new PackageTooLargeError(maxBytes).message });
+      return;
+    }
+
+    const guard = sizeLimitStream(maxBytes);
+    const limit = { exceeded: false };
+    guard.on('error', (err) => {
+      limit.exceeded = limit.exceeded || err instanceof PackageTooLargeError;
+    });
+
+    try {
+      const ctx = { requestHeaders: req.headers };
+      const basemap = await this.basemapManager.streamBasemapImportValidation(
+        req.pipe(guard),
+        contentType,
+        hasDeclaredLength ? declaredLength : undefined,
+        ctx
+      );
+      res.status(StatusCodes.OK).json(basemap);
+    } catch (err) {
+      this.logger.error(`[Streaming][postBasemapImportValidation][ERROR] ${extractErrorMessage(err)}`);
+      if (limit.exceeded || err instanceof PackageTooLargeError) {
+        this.drain(req);
+        res.status(StatusCodes.REQUEST_TOO_LONG).send({ message: new PackageTooLargeError(maxBytes).message });
+        return;
+      }
       await this.handleError(err, res);
     }
   };
@@ -186,6 +252,11 @@ export class StreamingController {
     } else {
       res.status(StatusCodes.INTERNAL_SERVER_ERROR).send({ message: 'Internal server error' });
     }
+  }
+
+  private drain(req: Request): void {
+    req.unpipe();
+    req.resume();
   }
 
   private isReadableStream(obj: unknown): obj is Readable {
