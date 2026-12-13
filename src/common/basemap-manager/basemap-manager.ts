@@ -9,7 +9,7 @@ import {
   type ImageMimeType,
   sniffImageMimeType,
 } from '@map-colonies/app-shared';
-import { generateBasemapId } from '@map-colonies/app-shared/node';
+import { generateBasemapId as getBasemapId } from '@map-colonies/app-shared/node';
 import { Logger } from '@map-colonies/js-logger';
 import { ProductType, Domain as RestDomain } from '@map-colonies/types';
 import { StatusCodes } from 'http-status-codes';
@@ -115,7 +115,7 @@ export class BasemapManager {
   public async createBasemap(input: BasemapInput, ctx: IContext): Promise<Basemap> {
     this.logger.info(`[BasemapManager][createBasemap] ${stringifyObject({ name: input.name })}`);
     const layers = input.layers.map((layer) => this.toRestLayer(layer));
-    const id = generateBasemapId(layers);
+    const id = getBasemapId(layers);
     if (await this.basemapExists(id, ctx)) {
       throw new Error(
         `a basemap with the same set of layer sources already exists (id "${id}") - basemap ids are derived from their layers, so update that basemap instead of creating a duplicate`
@@ -142,7 +142,7 @@ export class BasemapManager {
   public async updateBasemap(id: string, input: BasemapInput, ctx: IContext): Promise<Basemap> {
     this.logger.info(`[BasemapManager][updateBasemap] id: ${id}, ${stringifyObject({ name: input.name })}`);
     const layers = input.layers.map((layer) => this.toRestLayer(layer));
-    const nextId = generateBasemapId(layers);
+    const nextId = getBasemapId(layers);
     const previousUrl = await this.readThumbnailUrl(id, ctx);
     const thumbnail = await this.resolveThumbnailForUpdate(input.thumbnail, id, nextId, ctx);
     const body = this.toRestWriteInput({ ...input, thumbnail }, layers);

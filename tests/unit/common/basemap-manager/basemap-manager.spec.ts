@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { AxiosRequestConfig, AxiosResponse } from 'axios';
 import { Logger } from '@map-colonies/js-logger';
-import { generateBasemapId } from '@map-colonies/app-shared/node';
+import { generateBasemapId as getBasemapId } from '@map-colonies/app-shared/node';
 import { BasemapManager } from '../../../../src/common/basemap-manager/basemap-manager';
 import { Basemap, BasemapInput, ResourceResolutionStatus, SourceType } from '../../../../src/graphql/basemap';
 import { Domain } from '../../../../src/graphql/domain';
@@ -95,7 +95,7 @@ const HOSTED_THUMBNAIL = { url: 'http://data-service/pvc/files/basemaps/thumbnai
 
 const SAMPLE_BASEMAP = { id: '1', name: 'basemap-1', layers: [] } as unknown as Basemap;
 
-const DERIVED_SAMPLE_ID = generateBasemapId([
+const DERIVED_SAMPLE_ID = getBasemapId([
   { source: { type: 'CATALOG_RESOURCE', uniqueness: { productId: 'prod-1', productType: 'OrthophotoHistory' } } },
   { source: { type: 'EXTERNAL', details: { url: 'http://tiles' } } },
 ]);
@@ -244,7 +244,7 @@ describe('BasemapManager', () => {
       thumbnail: HOSTED_THUMBNAIL,
     };
 
-    const EXPECTED_ID = generateBasemapId([
+    const EXPECTED_ID = getBasemapId([
       { source: { type: 'CATALOG_RESOURCE', uniqueness: { productId: 'prod-1', productType: 'OrthophotoHistory' } } },
       { source: { type: 'EXTERNAL', details: { url: 'http://tiles' } } },
     ]);
@@ -911,7 +911,7 @@ describe('BasemapManager', () => {
         mockIdIsFree();
         mockedRequestExecutor.mockResolvedValueOnce(axiosRes('ok')); // upload
         mockedRequestExecutor.mockRejectedValueOnce(new Error('conflict'));
-        const derivedId = generateBasemapId([
+        const derivedId = getBasemapId([
           { source: { type: 'CATALOG_RESOURCE', uniqueness: { productId: 'prod-1', productType: 'OrthophotoHistory' } } },
           { source: { type: 'EXTERNAL', details: { url: 'http://tiles' } } },
         ]);
