@@ -7,7 +7,6 @@ import { Services } from '../../../src/common/constants';
 import { StorageExplorerManager } from '../../../src/common/storage-explorer-manager/storage-explorer-manager';
 import { StreamingController } from '../../../src/streaming/streamingController';
 
-const MAX_PACKAGE_SIZE_BYTES = 64;
 const MULTIPART_CONTENT_TYPE = 'multipart/form-data; boundary=----formBoundary';
 const REVIEWED_BASEMAP = {
   id: 'DUMMY',
@@ -77,7 +76,7 @@ describe('StreamingController#postBasemapImportValidation', () => {
     container.register(Services.LOGGER, { useValue: mockLogger });
     container.register(StorageExplorerManager, { useValue: {} as unknown as StorageExplorerManager });
     container.register(BasemapManager, {
-      useValue: { streamBasemapImportValidation, maxUploadSizeBytes: MAX_PACKAGE_SIZE_BYTES } as unknown as BasemapManager,
+      useValue: { streamBasemapImportValidation } as unknown as BasemapManager,
     });
     controller = new StreamingController();
   });
@@ -126,32 +125,6 @@ describe('StreamingController#postBasemapImportValidation', () => {
     expect(streamBasemapImportValidation).not.toHaveBeenCalled();
   });
 
-  it('rejects an over-sized package on its declared length alone, before any byte is forwarded', async () => {
-    const req = requestDouble(Buffer.alloc(MAX_PACKAGE_SIZE_BYTES + 1), {
-      'content-type': MULTIPART_CONTENT_TYPE,
-      'content-length': String(MAX_PACKAGE_SIZE_BYTES + 1),
-    });
-    const res = responseDouble();
-
-    await controller.postBasemapImportValidation(req as never, res as never);
-
-    expect(res.statusCode).toBe(StatusCodes.REQUEST_TOO_LONG);
-    expect((JSON.parse(res.body.toString()) as { message: string }).message).toContain(String(MAX_PACKAGE_SIZE_BYTES));
-    expect(streamBasemapImportValidation).not.toHaveBeenCalled();
-  });
-
-  it('cuts the upload off mid-stream when it outgrows the limit despite an absent content-length', async () => {
-    streamBasemapImportValidation.mockImplementationOnce(async (stream: Readable) => drainStream(stream).then(() => REVIEWED_BASEMAP));
-    const oversized = [Buffer.alloc(MAX_PACKAGE_SIZE_BYTES), Buffer.alloc(MAX_PACKAGE_SIZE_BYTES)];
-    const req = requestDouble(oversized, { 'content-type': MULTIPART_CONTENT_TYPE });
-    const res = responseDouble();
-
-    await controller.postBasemapImportValidation(req as never, res as never);
-
-    expect(res.statusCode).toBe(StatusCodes.REQUEST_TOO_LONG);
-    expect((JSON.parse(res.body.toString()) as { message: string }).message).toContain(String(MAX_PACKAGE_SIZE_BYTES));
-  });
-
   it("answers with basemap-management's own status and message when the package is invalid", async () => {
     streamBasemapImportValidation.mockRejectedValueOnce({
       isAxiosError: true,
@@ -180,6 +153,36 @@ describe('StreamingController#postBasemapImportValidation', () => {
 
     expect(res.statusCode).toBe(StatusCodes.REQUEST_TOO_LONG);
     expect(JSON.parse(res.body.toString())).toEqual({ message: 'File too large' });
+  });
+
+  it('forwards a package of any size: the limit is basemap-management\u2019s to enforce, not this one\u2019s', async () => {
+    const big = Buffer.alloc(1024 * 1024);
+    let forwardedBytes = 0;
+    streamBasemapImportValidation.mockImplementationOnce(async (stream: Readable) => {
+      forwardedBytes = (await drainStream(stream)).byteLength;
+      return REVIEWED_BASEMAP;
+    });
+    const req = requestDouble(big, { 'content-type': MULTIPART_CONTENT_TYPE, 'content-length': String(big.byteLength) });
+    const res = responseDouble();
+
+    await controller.postBasemapImportValidation(req as never, res as never);
+
+    expect(res.statusCode).toBe(StatusCodes.OK);
+    expect(forwardedBytes).toBe(big.byteLength);
+  });
+
+  it('throws away the rest of a rejected upload instead of letting it pile up in the relay', async () => {
+    streamBasemapImportValidation.mockRejectedValueOnce({
+      isAxiosError: true,
+      message: 'Request failed with status code 413',
+      response: { status: StatusCodes.REQUEST_TOO_LONG, data: { message: 'File too large' } },
+    });
+    const req = requestDouble(Buffer.alloc(1024), { 'content-type': MULTIPART_CONTENT_TYPE });
+
+    await controller.postBasemapImportValidation(req as never, responseDouble() as never);
+
+    expect(req.destroyed).toBe(false);
+    expect(req.readableFlowing).toBe(true);
   });
 
   it('answers 500 when the upstream call fails for a reason that is not an HTTP response', async () => {
