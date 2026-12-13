@@ -9,7 +9,7 @@ import {
   type ImageMimeType,
   sniffImageMimeType,
 } from '@map-colonies/app-shared';
-import { generateBasemapId } from '@map-colonies/app-shared/node';
+import { generateBasemapId as getBasemapId } from '@map-colonies/app-shared/node';
 import { Logger } from '@map-colonies/js-logger';
 import { ProductType, Domain as RestDomain } from '@map-colonies/types';
 import { StatusCodes } from 'http-status-codes';
@@ -61,6 +61,11 @@ function toManagedThumbnailPath(url: string, dataServiceUrl: string): string | u
   return `${THUMBNAIL_UPLOAD_PATH}/${decodeURIComponent(fileName)}`;
 }
 
+function isThumbnailOf(path: string, basemapId: string): boolean {
+  const fileName = path.slice(`${THUMBNAIL_UPLOAD_PATH}/`.length);
+  return Object.values(EXTENSION_BY_MIME_TYPE).some((extension) => fileName === `${basemapId}.${extension}`);
+}
+
 function toFilePathParam(path: string): string {
   return path
     .split('/')
@@ -110,7 +115,7 @@ export class BasemapManager {
   public async createBasemap(input: BasemapInput, ctx: IContext): Promise<Basemap> {
     this.logger.info(`[BasemapManager][createBasemap] ${stringifyObject({ name: input.name })}`);
     const layers = input.layers.map((layer) => this.toRestLayer(layer));
-    const id = generateBasemapId(layers);
+    const id = getBasemapId(layers);
     if (await this.basemapExists(id, ctx)) {
       throw new Error(
         `a basemap with the same set of layer sources already exists (id "${id}") - basemap ids are derived from their layers, so update that basemap instead of creating a duplicate`
@@ -136,9 +141,11 @@ export class BasemapManager {
 
   public async updateBasemap(id: string, input: BasemapInput, ctx: IContext): Promise<Basemap> {
     this.logger.info(`[BasemapManager][updateBasemap] id: ${id}, ${stringifyObject({ name: input.name })}`);
+    const layers = input.layers.map((layer) => this.toRestLayer(layer));
+    const nextId = getBasemapId(layers);
     const previousUrl = await this.readThumbnailUrl(id, ctx);
-    const thumbnail = await this.resolveThumbnail(input.thumbnail, ctx, id);
-    const body = this.toRestWriteInput({ ...input, thumbnail });
+    const thumbnail = await this.resolveThumbnailForUpdate(input.thumbnail, id, nextId, ctx);
+    const body = this.toRestWriteInput({ ...input, thumbnail }, layers);
 
     const previousPath = toManagedThumbnailPath(previousUrl ?? '', this.dataService.url);
     const nextPath = toManagedThumbnailPath(thumbnail.url, this.dataService.url);
@@ -297,6 +304,40 @@ export class BasemapManager {
       }
       throw error;
     }
+  }
+
+  private async resolveThumbnailForUpdate(
+    thumbnail: BasemapThumbnailInput,
+    currentId: string,
+    nextId: string,
+    ctx: IContext
+  ): Promise<BasemapThumbnailInput> {
+    const path = toManagedThumbnailPath(thumbnail.url, this.dataService.url);
+    const keptFileCarriesTheOldId = path !== undefined && isThumbnailOf(path, currentId);
+    const writesAFileNamedAfterTheNewId = DATA_URL_BASE64_PATTERN.test(thumbnail.url) || keptFileCarriesTheOldId;
+
+    if (nextId !== currentId && writesAFileNamedAfterTheNewId) {
+      await this.assertDerivedIdIsFree(currentId, nextId, ctx);
+    }
+    if (nextId !== currentId && keptFileCarriesTheOldId) {
+      return this.copyThumbnailTo(thumbnail.url, nextId, ctx);
+    }
+    return this.resolveThumbnail(thumbnail, ctx, nextId);
+  }
+
+  private async assertDerivedIdIsFree(currentId: string, nextId: string, ctx: IContext): Promise<void> {
+    if (await this.basemapExists(nextId, ctx)) {
+      throw new Error(
+        `another basemap already has the set of layer sources this update would give basemap "${currentId}" (id "${nextId}") - basemap ids are derived from their layers, so edit or delete that basemap first`
+      );
+    }
+  }
+
+  private async copyThumbnailTo(url: string, basemapId: string, ctx: IContext): Promise<BasemapThumbnailInput> {
+    const res = await requestExecutor({ url, exposureType: this.dataService.exposureType }, 'GET', { responseType: 'arraybuffer' }, ctx);
+    const copied = await this.uploadThumbnailBytes(Buffer.from(res.data as ArrayBuffer), ctx, basemapId);
+    this.logger.info(`[BasemapManager][updateBasemap] copied the kept thumbnail "${url}" to "${copied.url}"`);
+    return { url: copied.url };
   }
 
   private async resolveThumbnail(thumbnail: BasemapThumbnailInput, ctx: IContext, basemapId?: string): Promise<BasemapThumbnailInput> {
