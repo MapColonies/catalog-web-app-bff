@@ -91,10 +91,6 @@ export class BasemapManager {
     this.uploadMaxSizeBytes = Number.isFinite(configuredMaxSize) && configuredMaxSize > 0 ? configuredMaxSize : DEFAULT_UPLOAD_MAX_SIZE_BYTES;
   }
 
-  public get maxUploadSizeBytes(): number {
-    return this.uploadMaxSizeBytes;
-  }
-
   public async getBasemaps(ctx: IContext): Promise<Basemap[]> {
     this.logger.info('[BasemapManager][getBasemaps]');
     const res = await requestExecutor({ url: `${this.service.url}/basemaps`, exposureType: this.service.exposureType }, 'GET', {}, ctx);
