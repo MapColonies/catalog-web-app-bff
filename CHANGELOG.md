@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [4.7.3](https://github.com/MapColonies/catalog-web-app-bff/compare/v4.7.2...v4.7.3) (2026-12-14)
+
+
+### Bug Fixes
+
+* basemap upload limit should be declared only in BMM ([#371](https://github.com/MapColonies/catalog-web-app-bff/issues/371)) ([fbdef5d](https://github.com/MapColonies/catalog-web-app-bff/commit/fbdef5dd6a7ce14ccd01735b44282a9a6a3b3eb3))
+
 ## [4.7.2](https://github.com/MapColonies/catalog-web-app-bff/compare/v4.7.1...v4.7.2) (2026-12-13)
 
 
