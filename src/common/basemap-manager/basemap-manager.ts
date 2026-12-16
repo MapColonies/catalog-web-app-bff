@@ -49,29 +49,20 @@ function thumbnailVersion(buffer: Buffer): string {
   return createHash('sha256').update(buffer).digest('hex').slice(0, THUMBNAIL_VERSION_LENGTH);
 }
 
+const SAFE_THUMBNAIL_FILE_NAME = /^[^/\\%\0]+$/;
+
 function toManagedThumbnailPath(url: string, dataServiceUrl: string): string | undefined {
   const prefix = `${dataServiceUrl}/pvc/files/${THUMBNAIL_UPLOAD_PATH}/`;
   if (!url.startsWith(prefix)) {
     return undefined;
   }
-  let fileName: string;
   try {
-    fileName = decodeURIComponent(url.slice(prefix.length).split('#')[0].split('?')[0]);
+    const fileName = decodeURIComponent(url.slice(prefix.length).split(/[?#]/)[0]);
+    const isSafe = SAFE_THUMBNAIL_FILE_NAME.test(fileName) && fileName !== '.' && fileName !== '..';
+    return isSafe ? `${THUMBNAIL_UPLOAD_PATH}/${fileName}` : undefined;
   } catch {
     return undefined;
   }
-  if (
-    fileName.length === 0 ||
-    fileName.includes('/') ||
-    fileName.includes('\\') ||
-    fileName.includes('%') ||
-    fileName.includes('\0') ||
-    fileName === '.' ||
-    fileName === '..'
-  ) {
-    return undefined;
-  }
-  return `${THUMBNAIL_UPLOAD_PATH}/${fileName}`;
 }
 
 function isThumbnailOf(path: string, basemapId: string): boolean {
