@@ -246,7 +246,7 @@ describe('Basemap GraphQL schema', () => {
       } as unknown as IConfig;
       const logger = { info: jest.fn(), error: jest.fn(), debug: jest.fn(), warn: jest.fn() };
       const manager = new BasemapManager(config, logger as never);
-      deleteBasemap.mockImplementation((id: string, ctx: IContext) => manager.deleteBasemap(id, ctx));
+      deleteBasemap.mockImplementation(async (id: string, ctx: IContext) => manager.deleteBasemap(id, ctx));
     });
 
     it.each([false, true])('returns ok after BMM succeeds, even if thumbnail cleanup fails: %s', async (cleanupFails) => {
@@ -294,7 +294,7 @@ describe('Basemap GraphQL schema', () => {
       const warn = jest.fn();
       const mockLogger = { info: jest.fn(), error: jest.fn(), debug: jest.fn(), warn };
       const manager = new BasemapManager(mockConfig, mockLogger as never);
-      getBasemaps.mockImplementationOnce((ctx: IContext) => manager.getBasemaps(ctx));
+      getBasemaps.mockImplementationOnce(async (ctx: IContext) => manager.getBasemaps(ctx));
       mockedRequestExecutor.mockReset();
       const unrecognizedLayerSource = {
         type: 'CATALOG_RESOURCE',
