@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [4.7.4](https://github.com/MapColonies/catalog-web-app-bff/compare/v4.7.3...v4.7.4) (2026-12-16)
+
+
+### Bug Fixes
+
+* basemap delete ([#373](https://github.com/MapColonies/catalog-web-app-bff/issues/373)) ([7e6abf7](https://github.com/MapColonies/catalog-web-app-bff/commit/7e6abf742e99d5477dfce30c5b1336a1ac9287dd))
+
 ## [4.7.3](https://github.com/MapColonies/catalog-web-app-bff/compare/v4.7.2...v4.7.3) (2026-12-14)
 
 
