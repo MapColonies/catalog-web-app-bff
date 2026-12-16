@@ -49,16 +49,20 @@ function thumbnailVersion(buffer: Buffer): string {
   return createHash('sha256').update(buffer).digest('hex').slice(0, THUMBNAIL_VERSION_LENGTH);
 }
 
+const SAFE_THUMBNAIL_FILE_NAME = /^[^/\\%\0]+$/;
+
 function toManagedThumbnailPath(url: string, dataServiceUrl: string): string | undefined {
   const prefix = `${dataServiceUrl}/pvc/files/${THUMBNAIL_UPLOAD_PATH}/`;
   if (!url.startsWith(prefix)) {
     return undefined;
   }
-  const fileName = url.slice(prefix.length).split('#')[0].split('?')[0];
-  if (fileName.length === 0 || fileName.includes('/') || fileName === '.' || fileName === '..') {
+  try {
+    const fileName = decodeURIComponent(url.slice(prefix.length).split(/[?#]/)[0]);
+    const isSafe = SAFE_THUMBNAIL_FILE_NAME.test(fileName) && fileName !== '.' && fileName !== '..';
+    return isSafe ? `${THUMBNAIL_UPLOAD_PATH}/${fileName}` : undefined;
+  } catch {
     return undefined;
   }
-  return `${THUMBNAIL_UPLOAD_PATH}/${decodeURIComponent(fileName)}`;
 }
 
 function isThumbnailOf(path: string, basemapId: string): boolean {
@@ -172,19 +176,12 @@ export class BasemapManager {
     this.logger.info(`[BasemapManager][deleteBasemap] id: ${id}`);
     const thumbnailUrl = await this.readThumbnailUrl(id, ctx);
 
-    try {
-      await requestExecutor(
-        { url: `${this.service.url}/basemaps/${encodeURIComponent(id)}`, exposureType: this.service.exposureType },
-        'DELETE',
-        {},
-        ctx
-      );
-    } catch (error) {
-      if (await this.basemapIsGone(id, ctx)) {
-        await this.deleteThumbnailIfUnreferenced(thumbnailUrl, ctx, `delete of basemap "${id}" reported an error but succeeded`);
-      }
-      throw error;
-    }
+    await requestExecutor(
+      { url: `${this.service.url}/basemaps/${encodeURIComponent(id)}`, exposureType: this.service.exposureType },
+      'DELETE',
+      {},
+      ctx
+    );
 
     await this.deleteThumbnailIfUnreferenced(thumbnailUrl, ctx, `basemap "${id}" deleted`);
     return 'ok';
@@ -273,15 +270,6 @@ export class BasemapManager {
     } catch (error) {
       this.logger.warn(`[BasemapManager][cleanup] could not read the current thumbnail of basemap "${id}": ${String(error)}`);
       return undefined;
-    }
-  }
-
-  private async basemapIsGone(id: string, ctx: IContext): Promise<boolean> {
-    try {
-      return !(await this.basemapExists(id, ctx));
-    } catch (error) {
-      this.logger.warn(`[BasemapManager][cleanup] could not confirm whether basemap "${id}" still exists: ${String(error)}`);
-      return false;
     }
   }
 
