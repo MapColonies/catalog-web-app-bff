@@ -846,7 +846,7 @@ describe('BasemapManager', () => {
       it('keeps a file another basemap still references', async () => {
         mockCurrentThumbnail(MANAGED);
         mockedRequestExecutor.mockResolvedValueOnce(axiosRes(undefined));
-        mockedRequestExecutor.mockResolvedValueOnce(axiosRes([{ id: 'other', thumbnail: { url: MANAGED } }]));
+        mockedRequestExecutor.mockResolvedValueOnce(axiosRes([{ id: 'other', thumbnail: { url: `${MANAGED}?v=other#preview` } }]));
 
         await manager.deleteBasemap('1', CTX);
 
@@ -872,26 +872,42 @@ describe('BasemapManager', () => {
         expect(mockLogger.error).toHaveBeenCalledWith(expect.stringContaining('pvc unavailable'));
       });
 
-      it('cleans up when the delete reported an error but the basemap is gone', async () => {
+      it('does not attempt cleanup or an existence re-check when BMM DELETE fails', async () => {
         mockCurrentThumbnail(MANAGED);
         mockedRequestExecutor.mockRejectedValueOnce(new Error('timeout'));
-        mockedRequestExecutor.mockRejectedValueOnce({ response: { status: 404 } }); // existence re-check
-        mockCleanupDeletes();
 
         await expect(manager.deleteBasemap('1', CTX)).rejects.toThrow('timeout');
-        expect(deleteCalls()).toEqual([
-          { url: 'http://basemap-api/basemaps/1', method: 'DELETE' },
-          { url: 'http://data-service/pvc/files/basemaps/thumbnails/1.png', method: 'DELETE' },
-        ]);
+        expect(deleteCalls()).toEqual([{ url: 'http://basemap-api/basemaps/1', method: 'DELETE' }]);
+        expect(mockedRequestExecutor).toHaveBeenCalledTimes(2);
       });
 
-      it('keeps the file when the delete failed and the basemap is still there', async () => {
+      it.each([404, 409, 502])('preserves the BMM %s failure without touching the thumbnail', async (status) => {
         mockCurrentThumbnail(MANAGED);
-        mockedRequestExecutor.mockRejectedValueOnce(new Error('boom'));
-        mockedRequestExecutor.mockResolvedValueOnce(axiosRes(SAMPLE_BASEMAP)); // still exists
+        const error = { response: { status } };
+        mockedRequestExecutor.mockRejectedValueOnce(error);
 
-        await expect(manager.deleteBasemap('1', CTX)).rejects.toThrow('boom');
+        await expect(manager.deleteBasemap('1', CTX)).rejects.toBe(error);
         expect(deleteCalls()).toEqual([{ url: 'http://basemap-api/basemaps/1', method: 'DELETE' }]);
+        expect(mockedRequestExecutor).toHaveBeenCalledTimes(2);
+      });
+
+      it('keeps the file and reports success when the post-delete reference check fails', async () => {
+        mockCurrentThumbnail(MANAGED);
+        mockedRequestExecutor.mockResolvedValueOnce(axiosRes(undefined));
+        mockedRequestExecutor.mockRejectedValueOnce(new Error('listing unavailable'));
+
+        await expect(manager.deleteBasemap('1', CTX)).resolves.toBe('ok');
+        expect(deleteCalls()).toEqual([{ url: 'http://basemap-api/basemaps/1', method: 'DELETE' }]);
+        expect(mockLogger.error).toHaveBeenCalledWith(expect.stringContaining('listing unavailable'));
+      });
+
+      it('still deletes through BMM when the initial thumbnail lookup fails', async () => {
+        mockedRequestExecutor.mockRejectedValueOnce(new Error('lookup unavailable'));
+        mockedRequestExecutor.mockResolvedValueOnce(axiosRes(undefined));
+
+        await expect(manager.deleteBasemap('a/b', CTX)).resolves.toBe('ok');
+        expect(deleteCalls()).toEqual([{ url: 'http://basemap-api/basemaps/a%2Fb', method: 'DELETE' }]);
+        expect(mockedRequestExecutor).toHaveBeenCalledTimes(2);
       });
     });
 
@@ -1034,6 +1050,12 @@ describe('BasemapManager', () => {
         ['another data-service folder', 'http://data-service/pvc/files/other/1.png'],
         ['a nested path', 'http://data-service/pvc/files/basemaps/thumbnails/nested/1.png'],
         ['a traversal attempt', 'http://data-service/pvc/files/basemaps/thumbnails/..'],
+        ['encoded traversal', 'http://data-service/pvc/files/basemaps/thumbnails/%2e%2e'],
+        ['an encoded slash', 'http://data-service/pvc/files/basemaps/thumbnails/..%2fother.png'],
+        ['an encoded backslash', 'http://data-service/pvc/files/basemaps/thumbnails/..%5cother.png'],
+        ['double encoding', 'http://data-service/pvc/files/basemaps/thumbnails/%252e%252e%252fother.png'],
+        ['a null byte', 'http://data-service/pvc/files/basemaps/thumbnails/a%00.png'],
+        ['malformed encoding', 'http://data-service/pvc/files/basemaps/thumbnails/bad%name.png'],
         ['a different host', 'http://evil.example.com/pvc/files/basemaps/thumbnails/1.png'],
         ['an empty file name', 'http://data-service/pvc/files/basemaps/thumbnails/'],
         ['a data url', 'data:image/png;base64,iVBORw0KGgo='],

@@ -1,12 +1,12 @@
 /* eslint-disable @typescript-eslint/naming-convention -- __typename is dictated by GraphQL */
 import 'reflect-metadata';
-import { AxiosResponse } from 'axios';
+import { AxiosRequestConfig, AxiosResponse } from 'axios';
 import { graphql, GraphQLNamedType, GraphQLSchema, printType } from 'graphql';
 import { buildSchemaSync } from 'type-graphql';
 import { container } from 'tsyringe';
 import { BasemapManager } from '../../../src/common/basemap-manager/basemap-manager';
 import { Services } from '../../../src/common/constants';
-import { IConfig } from '../../../src/common/interfaces';
+import { IConfig, IContext, IService } from '../../../src/common/interfaces';
 import { BasemapResolver } from '../../../src/graphql/resolvers/basemap.resolver';
 import { requestExecutor } from '../../../src/utils';
 
@@ -15,7 +15,7 @@ jest.mock('../../../src/utils', () => ({
   requestExecutor: jest.fn(),
 }));
 
-const mockedRequestExecutor = requestExecutor as unknown as jest.Mock<Promise<AxiosResponse>>;
+const mockedRequestExecutor = requestExecutor as unknown as jest.Mock<Promise<AxiosResponse>, [IService, string, AxiosRequestConfig, IContext]>;
 
 const REST_BASEMAP = {
   id: 'b1',
@@ -232,6 +232,60 @@ describe('Basemap GraphQL schema', () => {
     expect(Object.keys(mutationType?.getFields() ?? {})).toEqual(
       expect.arrayContaining(['createBasemap', 'updateBasemap', 'deleteBasemap', 'uploadBasemapThumbnail'])
     );
+  });
+
+  describe('deleteBasemap through the existing mutation and a real BasemapManager', () => {
+    const source = 'mutation { deleteBasemap(id: "b1") }';
+    const contextValue = { requestHeaders: { authorization: 'test-auth' } };
+    let deleteSchema: GraphQLSchema;
+
+    beforeEach(() => {
+      mockedRequestExecutor.mockReset();
+      const config = {
+        get: (key: string) => ({ url: key === 'dataService' ? 'http://data-service' : 'http://basemap-api', exposureType: 'SERVICE' }),
+      } as unknown as IConfig;
+      const logger = { info: jest.fn(), error: jest.fn(), debug: jest.fn(), warn: jest.fn() };
+      container.register(Services.LOGGER, { useValue: logger });
+      container.register(BasemapManager, { useValue: new BasemapManager(config, logger as never) });
+      deleteSchema = buildSchemaSync({ resolvers: [BasemapResolver] });
+    });
+
+    it.each([false, true])('returns ok after BMM succeeds, even if thumbnail cleanup fails: %s', async (cleanupFails) => {
+      mockedRequestExecutor.mockResolvedValueOnce({
+        data: { thumbnail: { url: 'http://data-service/pvc/files/basemaps/thumbnails/b1.png' } },
+      } as AxiosResponse);
+      mockedRequestExecutor.mockResolvedValueOnce({ data: undefined } as AxiosResponse);
+      mockedRequestExecutor.mockResolvedValueOnce({ data: [] } as AxiosResponse);
+      if (cleanupFails) {
+        mockedRequestExecutor.mockRejectedValueOnce(new Error('pvc unavailable'));
+      } else {
+        mockedRequestExecutor.mockResolvedValueOnce({ data: undefined } as AxiosResponse);
+      }
+
+      const result = await graphql({ schema: deleteSchema, source, contextValue });
+
+      expect(result.errors).toBeUndefined();
+      expect(result.data).toEqual({ deleteBasemap: 'ok' });
+      expect(mockedRequestExecutor.mock.calls.map(([service, method]) => [service.url, method])).toEqual([
+        ['http://basemap-api/basemaps/b1', 'GET'],
+        ['http://basemap-api/basemaps/b1', 'DELETE'],
+        ['http://basemap-api/basemaps', 'GET'],
+        ['http://data-service/pvc/files/basemaps/thumbnails/b1.png', 'DELETE'],
+      ]);
+      expect(mockedRequestExecutor.mock.calls.map((call) => call[3])).toEqual([contextValue, contextValue, contextValue, contextValue]);
+    });
+
+    it('returns a GraphQL error and never calls thumbnail DELETE when BMM rejects deletion', async () => {
+      mockedRequestExecutor.mockResolvedValueOnce({ data: REST_BASEMAP } as AxiosResponse);
+      const error = new Error('BMM persistence failed');
+      mockedRequestExecutor.mockRejectedValueOnce(error);
+
+      const result = await graphql({ schema: deleteSchema, source, contextValue });
+
+      expect(result.errors?.[0].originalError).toBe(error);
+      expect(result.data).toBeNull();
+      expect(mockedRequestExecutor).toHaveBeenCalledTimes(2);
+    });
   });
 
   describe('unrecognized productType through a real BasemapManager and a real graphql() execution', () => {

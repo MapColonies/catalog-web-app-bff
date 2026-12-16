@@ -54,11 +54,24 @@ function toManagedThumbnailPath(url: string, dataServiceUrl: string): string | u
   if (!url.startsWith(prefix)) {
     return undefined;
   }
-  const fileName = url.slice(prefix.length).split('#')[0].split('?')[0];
-  if (fileName.length === 0 || fileName.includes('/') || fileName === '.' || fileName === '..') {
+  let fileName: string;
+  try {
+    fileName = decodeURIComponent(url.slice(prefix.length).split('#')[0].split('?')[0]);
+  } catch {
     return undefined;
   }
-  return `${THUMBNAIL_UPLOAD_PATH}/${decodeURIComponent(fileName)}`;
+  if (
+    fileName.length === 0 ||
+    fileName.includes('/') ||
+    fileName.includes('\\') ||
+    fileName.includes('%') ||
+    fileName.includes('\0') ||
+    fileName === '.' ||
+    fileName === '..'
+  ) {
+    return undefined;
+  }
+  return `${THUMBNAIL_UPLOAD_PATH}/${fileName}`;
 }
 
 function isThumbnailOf(path: string, basemapId: string): boolean {
@@ -172,19 +185,12 @@ export class BasemapManager {
     this.logger.info(`[BasemapManager][deleteBasemap] id: ${id}`);
     const thumbnailUrl = await this.readThumbnailUrl(id, ctx);
 
-    try {
-      await requestExecutor(
-        { url: `${this.service.url}/basemaps/${encodeURIComponent(id)}`, exposureType: this.service.exposureType },
-        'DELETE',
-        {},
-        ctx
-      );
-    } catch (error) {
-      if (await this.basemapIsGone(id, ctx)) {
-        await this.deleteThumbnailIfUnreferenced(thumbnailUrl, ctx, `delete of basemap "${id}" reported an error but succeeded`);
-      }
-      throw error;
-    }
+    await requestExecutor(
+      { url: `${this.service.url}/basemaps/${encodeURIComponent(id)}`, exposureType: this.service.exposureType },
+      'DELETE',
+      {},
+      ctx
+    );
 
     await this.deleteThumbnailIfUnreferenced(thumbnailUrl, ctx, `basemap "${id}" deleted`);
     return 'ok';
@@ -273,15 +279,6 @@ export class BasemapManager {
     } catch (error) {
       this.logger.warn(`[BasemapManager][cleanup] could not read the current thumbnail of basemap "${id}": ${String(error)}`);
       return undefined;
-    }
-  }
-
-  private async basemapIsGone(id: string, ctx: IContext): Promise<boolean> {
-    try {
-      return !(await this.basemapExists(id, ctx));
-    } catch (error) {
-      this.logger.warn(`[BasemapManager][cleanup] could not confirm whether basemap "${id}" still exists: ${String(error)}`);
-      return false;
     }
   }
 
