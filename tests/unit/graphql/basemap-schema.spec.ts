@@ -84,10 +84,11 @@ describe('Basemap GraphQL schema', () => {
 
   const createBasemap = jest.fn().mockResolvedValue(REST_BASEMAP);
   const getBasemaps = jest.fn().mockResolvedValue([REST_BASEMAP]);
+  const deleteBasemap = jest.fn();
 
   beforeAll(() => {
     container.register(Services.LOGGER, { useValue: { info: jest.fn(), error: jest.fn(), debug: jest.fn(), warn: jest.fn() } });
-    container.register(BasemapManager, { useValue: { getBasemaps, createBasemap } as unknown as BasemapManager });
+    container.register(BasemapManager, { useValue: { getBasemaps, createBasemap, deleteBasemap } as unknown as BasemapManager });
     schema = buildSchemaSync({ resolvers: [BasemapResolver] });
   });
 
@@ -237,7 +238,6 @@ describe('Basemap GraphQL schema', () => {
   describe('deleteBasemap through the existing mutation and a real BasemapManager', () => {
     const source = 'mutation { deleteBasemap(id: "b1") }';
     const contextValue = { requestHeaders: { authorization: 'test-auth' } };
-    let deleteSchema: GraphQLSchema;
 
     beforeEach(() => {
       mockedRequestExecutor.mockReset();
@@ -245,9 +245,8 @@ describe('Basemap GraphQL schema', () => {
         get: (key: string) => ({ url: key === 'dataService' ? 'http://data-service' : 'http://basemap-api', exposureType: 'SERVICE' }),
       } as unknown as IConfig;
       const logger = { info: jest.fn(), error: jest.fn(), debug: jest.fn(), warn: jest.fn() };
-      container.register(Services.LOGGER, { useValue: logger });
-      container.register(BasemapManager, { useValue: new BasemapManager(config, logger as never) });
-      deleteSchema = buildSchemaSync({ resolvers: [BasemapResolver] });
+      const manager = new BasemapManager(config, logger as never);
+      deleteBasemap.mockImplementation((id: string, ctx: IContext) => manager.deleteBasemap(id, ctx));
     });
 
     it.each([false, true])('returns ok after BMM succeeds, even if thumbnail cleanup fails: %s', async (cleanupFails) => {
@@ -262,7 +261,7 @@ describe('Basemap GraphQL schema', () => {
         mockedRequestExecutor.mockResolvedValueOnce({ data: undefined } as AxiosResponse);
       }
 
-      const result = await graphql({ schema: deleteSchema, source, contextValue });
+      const result = await graphql({ schema, source, contextValue });
 
       expect(result.errors).toBeUndefined();
       expect(result.data).toEqual({ deleteBasemap: 'ok' });
@@ -272,7 +271,7 @@ describe('Basemap GraphQL schema', () => {
         ['http://basemap-api/basemaps', 'GET'],
         ['http://data-service/pvc/files/basemaps/thumbnails/b1.png', 'DELETE'],
       ]);
-      expect(mockedRequestExecutor.mock.calls.map((call) => call[3])).toEqual([contextValue, contextValue, contextValue, contextValue]);
+      expect(mockedRequestExecutor.mock.calls.map((call) => call.at(-1))).toEqual([contextValue, contextValue, contextValue, contextValue]);
     });
 
     it('returns a GraphQL error and never calls thumbnail DELETE when BMM rejects deletion', async () => {
@@ -280,7 +279,7 @@ describe('Basemap GraphQL schema', () => {
       const error = new Error('BMM persistence failed');
       mockedRequestExecutor.mockRejectedValueOnce(error);
 
-      const result = await graphql({ schema: deleteSchema, source, contextValue });
+      const result = await graphql({ schema, source, contextValue });
 
       expect(result.errors?.[0].originalError).toBe(error);
       expect(result.data).toBeNull();
@@ -291,18 +290,12 @@ describe('Basemap GraphQL schema', () => {
   describe('unrecognized productType through a real BasemapManager and a real graphql() execution', () => {
     const mockConfig = { get: () => ({ url: 'http://basemap-api', exposureType: 'SERVICE' }) } as unknown as IConfig;
 
-    afterAll(() => {
-      container.register(BasemapManager, {
-        useValue: { getBasemaps, createBasemap } as unknown as BasemapManager,
-      });
-    });
-
     it('is forwarded as-is, with no GraphQL errors, alongside a warning log', async () => {
       const warn = jest.fn();
       const mockLogger = { info: jest.fn(), error: jest.fn(), debug: jest.fn(), warn };
-      container.register(Services.LOGGER, { useValue: mockLogger });
-      container.register(BasemapManager, { useValue: new BasemapManager(mockConfig, mockLogger as never) });
-      const realManagerSchema = buildSchemaSync({ resolvers: [BasemapResolver] });
+      const manager = new BasemapManager(mockConfig, mockLogger as never);
+      getBasemaps.mockImplementationOnce((ctx: IContext) => manager.getBasemaps(ctx));
+      mockedRequestExecutor.mockReset();
       const unrecognizedLayerSource = {
         type: 'CATALOG_RESOURCE',
         domain: 'RASTER',
@@ -316,7 +309,7 @@ describe('Basemap GraphQL schema', () => {
       } as AxiosResponse);
 
       const result = await graphql({
-        schema: realManagerSchema,
+        schema,
         source: '{ basemaps { id layers { source { ... on CatalogResourceSource { uniqueness { productType } } } } } }',
         contextValue: { requestHeaders: {} },
       });
