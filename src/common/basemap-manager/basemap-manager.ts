@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import type { Readable } from 'node:stream';
 import type { AxiosResponse } from 'axios';
 import FormData from 'form-data';
@@ -42,12 +42,6 @@ const EXTENSION_BY_MIME_TYPE: Record<ImageMimeType, string> = {
 // eslint-disable-next-line @typescript-eslint/no-magic-numbers
 const DEFAULT_UPLOAD_MAX_SIZE_BYTES = 2 * 1024 * 1024;
 const DATA_URL_BASE64_PATTERN = /^data:[^,]*;base64,(.*)$/s;
-const THUMBNAIL_VERSION_PARAM = 'v';
-const THUMBNAIL_VERSION_LENGTH = 16;
-
-function thumbnailVersion(buffer: Buffer): string {
-  return createHash('sha256').update(buffer).digest('hex').slice(0, THUMBNAIL_VERSION_LENGTH);
-}
 
 const SAFE_THUMBNAIL_FILE_NAME = /^[^/\\%\0]+$/;
 
@@ -75,11 +69,6 @@ function toFilePathParam(path: string): string {
     .split('/')
     .map((segment) => encodeURIComponent(segment))
     .join('/');
-}
-
-function withVersionParam(url: string, version: string): string {
-  const separator = url.includes('?') ? '&' : '?';
-  return `${url}${separator}${THUMBNAIL_VERSION_PARAM}=${version}`;
 }
 
 @singleton()
@@ -353,8 +342,7 @@ export class BasemapManager {
       ctx
     );
 
-    const url = `${this.dataService.url}/pvc/files/${THUMBNAIL_UPLOAD_PATH}/${fileName}`;
-    return { url: basemapId === undefined ? url : withVersionParam(url, thumbnailVersion(buffer)) };
+    return { url: `${this.dataService.url}/pvc/files/${THUMBNAIL_UPLOAD_PATH}/${fileName}` };
   }
 
   private toRestWriteInput(
