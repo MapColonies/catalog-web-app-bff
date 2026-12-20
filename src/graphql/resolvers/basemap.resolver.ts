@@ -58,9 +58,9 @@ export class BasemapResolver {
   }
 
   @Mutation(() => BasemapThumbnail)
-  public async uploadBasemapThumbnail(@Arg('base64') base64: string, @Ctx() ctx: IContext): Promise<BasemapThumbnail> {
+  public async uploadBasemapThumbnail(@Arg('dataUrl') dataUrl: string, @Ctx() ctx: IContext): Promise<BasemapThumbnail> {
     try {
-      return await this.basemapManager.uploadBasemapThumbnail(base64, ctx);
+      return await this.basemapManager.uploadBasemapThumbnail(dataUrl, ctx);
     } catch (err) {
       this.logger.error(`[BasemapManager][uploadBasemapThumbnail][ERROR] ${extractErrorMessage(err)}`);
       throw err;

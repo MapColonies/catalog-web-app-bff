@@ -52,36 +52,15 @@ function mockCurrentThumbnail(url: string = HOSTED_THUMBNAIL.url): void {
   mockedRequestExecutor.mockResolvedValueOnce(axiosRes({ ...SAMPLE_BASEMAP, thumbnail: { url } }));
 }
 
-function buildPngBuffer(width: number, height: number): Buffer {
-  const signature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-  const chunkLength = Buffer.alloc(4);
-  chunkLength.writeUInt32BE(13);
-  const chunkType = Buffer.from('IHDR', 'ascii');
-  const widthBuf = Buffer.alloc(4);
-  widthBuf.writeUInt32BE(width);
-  const heightBuf = Buffer.alloc(4);
-  heightBuf.writeUInt32BE(height);
-  const rest = Buffer.alloc(9);
-  return Buffer.concat([signature, chunkLength, chunkType, widthBuf, heightBuf, rest]);
+function imageBytes(byteLength = 32): Buffer {
+  return Buffer.alloc(byteLength, 0xab);
 }
 
-function buildWebpBuffer(width: number, height: number): Buffer {
-  const riff = Buffer.from('RIFF', 'ascii');
-  const fileSize = Buffer.alloc(4);
-  const webp = Buffer.from('WEBP', 'ascii');
-  const vp8x = Buffer.from('VP8X', 'ascii');
-  const chunkSize = Buffer.alloc(4);
-  const flags = Buffer.from([0x00]);
-  const reserved = Buffer.from([0x00, 0x00, 0x00]);
-  const widthMinusOne = Buffer.alloc(3);
-  widthMinusOne.writeUIntLE(width - 1, 0, 3);
-  const heightMinusOne = Buffer.alloc(3);
-  heightMinusOne.writeUIntLE(height - 1, 0, 3);
-  return Buffer.concat([riff, fileSize, webp, vp8x, chunkSize, flags, reserved, widthMinusOne, heightMinusOne]);
-}
+const THUMBNAIL_BASE64 = imageBytes().toString('base64');
 
-const VALID_PNG_THUMBNAIL_BASE64 = buildPngBuffer(128, 128).toString('base64');
-const VALID_WEBP_THUMBNAIL_BASE64 = buildWebpBuffer(128, 128).toString('base64');
+function dataUrl(mediaType: string, base64: string = THUMBNAIL_BASE64): string {
+  return `data:${mediaType};base64,${base64}`;
+}
 
 function hostedThumbnailUrl(fileName: string): string {
   return `http://data-service/pvc/files/basemaps/thumbnails/${fileName}`;
@@ -280,7 +259,7 @@ describe('BasemapManager', () => {
       mockIdIsFree();
       mockedRequestExecutor.mockResolvedValueOnce(axiosRes('ok')); // upload to data-service
       mockedRequestExecutor.mockResolvedValueOnce(axiosRes(SAMPLE_BASEMAP)); // create
-      const dataUrlInput: BasemapInput = { ...input, thumbnail: { url: `data:image/png;base64,${VALID_PNG_THUMBNAIL_BASE64}` } };
+      const dataUrlInput: BasemapInput = { ...input, thumbnail: { url: dataUrl('image/png') } };
 
       const result = await manager.createBasemap(dataUrlInput, CTX);
 
@@ -296,11 +275,11 @@ describe('BasemapManager', () => {
       expect(body.thumbnail.url).not.toMatch(/^data:/);
     });
 
-    it('names a WebP thumbnail after the derived basemap id too', async () => {
+    it('names a WebP thumbnail after the derived basemap id too, keeping its format', async () => {
       mockIdIsFree();
       mockedRequestExecutor.mockResolvedValueOnce(axiosRes('ok'));
       mockedRequestExecutor.mockResolvedValueOnce(axiosRes(SAMPLE_BASEMAP));
-      const dataUrlInput: BasemapInput = { ...input, thumbnail: { url: `data:image/webp;base64,${VALID_WEBP_THUMBNAIL_BASE64}` } };
+      const dataUrlInput: BasemapInput = { ...input, thumbnail: { url: dataUrl('image/webp') } };
 
       await manager.createBasemap(dataUrlInput, CTX);
 
@@ -310,7 +289,7 @@ describe('BasemapManager', () => {
 
     it('rejects a duplicate create without uploading anything, so the existing thumbnail is untouched', async () => {
       mockedRequestExecutor.mockResolvedValueOnce(axiosRes(SAMPLE_BASEMAP)); // the id is already taken
-      const dataUrlInput: BasemapInput = { ...input, thumbnail: { url: `data:image/png;base64,${VALID_PNG_THUMBNAIL_BASE64}` } };
+      const dataUrlInput: BasemapInput = { ...input, thumbnail: { url: dataUrl('image/png') } };
 
       await expect(manager.createBasemap(dataUrlInput, CTX)).rejects.toThrow(
         `a basemap with the same set of layer sources already exists (id "${EXPECTED_ID}")`
@@ -321,17 +300,17 @@ describe('BasemapManager', () => {
 
     it('propagates a non-404 failure of the id pre-check without uploading anything', async () => {
       mockedRequestExecutor.mockRejectedValueOnce(new Error('basemap-management unreachable'));
-      const dataUrlInput: BasemapInput = { ...input, thumbnail: { url: `data:image/png;base64,${VALID_PNG_THUMBNAIL_BASE64}` } };
+      const dataUrlInput: BasemapInput = { ...input, thumbnail: { url: dataUrl('image/png') } };
 
       await expect(manager.createBasemap(dataUrlInput, CTX)).rejects.toThrow('basemap-management unreachable');
       expect(mockedRequestExecutor).toHaveBeenCalledTimes(1);
     });
 
-    it('rejects an invalid thumbnail data URL without uploading it or creating the basemap', async () => {
+    it('rejects an SVG thumbnail data URL without uploading it or creating the basemap', async () => {
       mockIdIsFree();
-      const badInput: BasemapInput = { ...input, thumbnail: { url: 'data:image/png;base64,bm90IGFuIGltYWdl' } };
+      const badInput: BasemapInput = { ...input, thumbnail: { url: dataUrl('image/svg+xml') } };
 
-      await expect(manager.createBasemap(badInput, CTX)).rejects.toThrow(/not a valid PNG or WebP/);
+      await expect(manager.createBasemap(badInput, CTX)).rejects.toThrow(/must be an image other than SVG/);
       expect(mockedRequestExecutor).toHaveBeenCalledTimes(1);
       expect(mockedRequestExecutor.mock.calls[0][1]).toBe('GET');
     });
@@ -452,7 +431,7 @@ describe('BasemapManager', () => {
       mockedRequestExecutor.mockResolvedValueOnce(axiosRes('ok')); // upload to data-service
       mockedRequestExecutor.mockResolvedValueOnce(axiosRes(SAMPLE_BASEMAP)); // update
       mockCleanupDeletes();
-      const dataUrlInput: BasemapInput = { ...input, thumbnail: { url: `data:image/webp;base64,${VALID_WEBP_THUMBNAIL_BASE64}` } };
+      const dataUrlInput: BasemapInput = { ...input, thumbnail: { url: dataUrl('image/webp') } };
 
       const result = await manager.updateBasemap('1', dataUrlInput, CTX);
 
@@ -471,7 +450,7 @@ describe('BasemapManager', () => {
       mockedRequestExecutor.mockResolvedValueOnce(axiosRes('ok'));
       mockedRequestExecutor.mockResolvedValueOnce(axiosRes(SAMPLE_BASEMAP));
       mockCleanupDeletes();
-      const dataUrlInput: BasemapInput = { ...input, thumbnail: { url: `data:image/png;base64,${VALID_PNG_THUMBNAIL_BASE64}` } };
+      const dataUrlInput: BasemapInput = { ...input, thumbnail: { url: dataUrl('image/png') } };
 
       await manager.updateBasemap('existing-uuid-id', dataUrlInput, CTX);
 
@@ -486,7 +465,7 @@ describe('BasemapManager', () => {
       mockCurrentThumbnail(`http://data-service/pvc/files/basemaps/thumbnails/${DERIVED_SAMPLE_ID}.png`);
       mockedRequestExecutor.mockResolvedValueOnce(axiosRes('ok'));
       mockedRequestExecutor.mockResolvedValueOnce(axiosRes(SAMPLE_BASEMAP));
-      const dataUrlInput: BasemapInput = { ...input, thumbnail: { url: `data:image/png;base64,${VALID_PNG_THUMBNAIL_BASE64}` } };
+      const dataUrlInput: BasemapInput = { ...input, thumbnail: { url: dataUrl('image/png') } };
 
       await manager.updateBasemap(DERIVED_SAMPLE_ID, dataUrlInput, CTX);
 
@@ -495,13 +474,13 @@ describe('BasemapManager', () => {
       expect(mockedRequestExecutor.mock.calls.map((call) => call[1])).toEqual(['GET', 'POST', 'PUT']);
     });
 
-    it('rejects an invalid thumbnail data URL without uploading anything or touching the basemap', async () => {
-      const badInput: BasemapInput = { ...input, thumbnail: { url: 'data:image/png;base64,bm90IGFuIGltYWdl' } };
+    it('rejects an SVG thumbnail data URL without uploading anything or touching the basemap', async () => {
+      const badInput: BasemapInput = { ...input, thumbnail: { url: dataUrl('image/svg+xml') } };
 
       mockCurrentThumbnail();
       mockIdIsFree();
 
-      await expect(manager.updateBasemap('1', badInput, CTX)).rejects.toThrow(/not a valid PNG or WebP/);
+      await expect(manager.updateBasemap('1', badInput, CTX)).rejects.toThrow(/must be an image other than SVG/);
       expect(mockedRequestExecutor.mock.calls.map((call) => call[1])).toEqual(['GET', 'GET']);
     });
 
@@ -511,14 +490,14 @@ describe('BasemapManager', () => {
       mockedRequestExecutor.mockResolvedValueOnce(axiosRes('ok'));
       mockedRequestExecutor.mockRejectedValueOnce(new Error('update failed'));
       mockCleanupDeletes();
-      const dataUrlInput: BasemapInput = { ...input, thumbnail: { url: `data:image/png;base64,${VALID_PNG_THUMBNAIL_BASE64}` } };
+      const dataUrlInput: BasemapInput = { ...input, thumbnail: { url: dataUrl('image/png') } };
 
       await expect(manager.updateBasemap('1', dataUrlInput, CTX)).rejects.toThrow('update failed');
       expect(mockedRequestExecutor).toHaveBeenCalledTimes(6);
     });
 
     describe('when the layer composition changes the basemap id', () => {
-      const KEPT_BYTES = buildPngBuffer(64, 64);
+      const KEPT_BYTES = imageBytes(64);
 
       it('copies a kept thumbnail that is named after the old id to a file named after the new one, then removes the old file', async () => {
         mockCurrentThumbnail('http://data-service/pvc/files/basemaps/thumbnails/old-id.png');
@@ -592,7 +571,7 @@ describe('BasemapManager', () => {
 
   describe('thumbnail urls', () => {
     const MANAGED = 'http://data-service/pvc/files/basemaps/thumbnails/1.png';
-    const otherPng = buildPngBuffer(64, 64).toString('base64');
+    const otherBytes = imageBytes(64).toString('base64');
     const input: BasemapInput = {
       name: 'thumbnail-url-basemap',
       isCurrent: false,
@@ -617,15 +596,15 @@ describe('BasemapManager', () => {
     }
 
     it('persists the canonical url of an uploaded thumbnail', async () => {
-      const url = await updateWith(VALID_PNG_THUMBNAIL_BASE64);
+      const url = await updateWith(THUMBNAIL_BASE64);
 
       expect(url).toBe(`http://data-service/pvc/files/basemaps/thumbnails/${DERIVED_SAMPLE_ID}.png`);
       expect(url).not.toContain('?');
     });
 
     it('gives the same url when the thumbnail content changes, since the file name is deterministic', async () => {
-      const first = await updateWith(VALID_PNG_THUMBNAIL_BASE64);
-      const second = await updateWith(otherPng);
+      const first = await updateWith(THUMBNAIL_BASE64);
+      const second = await updateWith(otherBytes);
 
       expect(second).toBe(first);
     });
@@ -665,17 +644,17 @@ describe('BasemapManager', () => {
     it('still names the file randomly - the standalone mutation has no basemap to name it after', async () => {
       mockedRequestExecutor.mockResolvedValue(axiosRes('ok'));
 
-      const first = await manager.uploadBasemapThumbnail(VALID_PNG_THUMBNAIL_BASE64, CTX);
-      const second = await manager.uploadBasemapThumbnail(VALID_PNG_THUMBNAIL_BASE64, CTX);
+      const first = await manager.uploadBasemapThumbnail(dataUrl('image/png'), CTX);
+      const second = await manager.uploadBasemapThumbnail(dataUrl('image/png'), CTX);
 
       expect(first.url).not.toBe(second.url);
       expect(first.url).toMatch(/\/basemaps\/thumbnails\/[0-9a-f-]{36}\.png$/);
     });
 
-    it('uploads a valid PNG thumbnail to data-service and returns its hosted reference', async () => {
+    it('uploads a PNG thumbnail to data-service and returns its hosted reference', async () => {
       mockedRequestExecutor.mockResolvedValueOnce(axiosRes('ok'));
 
-      const result = await manager.uploadBasemapThumbnail(VALID_PNG_THUMBNAIL_BASE64, CTX);
+      const result = await manager.uploadBasemapThumbnail(dataUrl('image/png'), CTX);
 
       expect(mockedRequestExecutor).toHaveBeenCalledTimes(1);
       const [thumbnailCall] = mockedRequestExecutor.mock.calls;
@@ -690,75 +669,80 @@ describe('BasemapManager', () => {
     });
 
     it.each([
-      ['a larger square thumbnail', 512, 512],
-      ['a wide non-square thumbnail', 640, 120],
-      ['a tall non-square thumbnail', 120, 640],
-      ['a single-pixel thumbnail', 1, 1],
-    ])('uploads %s - thumbnails are no longer restricted to a fixed pixel size', async (_label, width, height) => {
+      ['WebP', 'image/webp', 'webp'],
+      ['JPEG', 'image/jpeg', 'jpeg'],
+      ['GIF', 'image/gif', 'gif'],
+      ['AVIF', 'image/avif', 'avif'],
+      ['TIFF', 'image/tiff', 'tif'],
+      ['an image type mime-db does not list', 'image/x-made-up', 'x-made-up'],
+    ])('uploads a %s thumbnail unconverted, naming the file after its declared media type', async (_label, mediaType, extension) => {
       mockedRequestExecutor.mockResolvedValueOnce(axiosRes('ok'));
 
-      const result = await manager.uploadBasemapThumbnail(buildPngBuffer(width, height).toString('base64'), CTX);
+      const result = await manager.uploadBasemapThumbnail(dataUrl(mediaType), CTX);
 
-      expect(result.url).toMatch(/\.png$/);
+      const multipart = (mockedRequestExecutor.mock.calls[0][2].data as { getBuffer: () => Buffer }).getBuffer().toString('latin1');
+      expect(multipart).toMatch(new RegExp(`name="file"; filename="[^"]+\\.${extension}"`, 'u'));
+      expect(result.url).toMatch(new RegExp(`\\.${extension}$`, 'u'));
       expect(Object.keys(result)).toEqual(['url']);
     });
 
-    it('uploads a valid WebP thumbnail to data-service and returns its hosted reference', async () => {
+    it('sends the uploaded bytes to data-service unchanged', async () => {
       mockedRequestExecutor.mockResolvedValueOnce(axiosRes('ok'));
+      const bytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x2a, 0x00, 0x13]);
 
-      const result = await manager.uploadBasemapThumbnail(VALID_WEBP_THUMBNAIL_BASE64, CTX);
+      await manager.uploadBasemapThumbnail(dataUrl('image/jpeg', bytes.toString('base64')), CTX);
 
-      const multipart = (mockedRequestExecutor.mock.calls[0][2].data as { getBuffer: () => Buffer }).getBuffer().toString('latin1');
-      expect(multipart).toContain('Content-Type: image/webp');
-      expect(result.url).toMatch(/\.webp$/);
+      const multipart = (mockedRequestExecutor.mock.calls[0][2].data as { getBuffer: () => Buffer }).getBuffer();
+      expect(multipart.toString('latin1')).toContain(bytes.toString('latin1'));
     });
 
     it.each([
-      ['an empty file', '', /not a valid PNG or WebP/],
-      ['a buffer that is not a valid PNG or WebP image', Buffer.from('not an image').toString('base64'), /not a valid PNG or WebP/],
-      ['an SVG document', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>').toString('base64'), /not a valid PNG or WebP/],
-      [
-        'a JPEG, which is not a supported thumbnail format',
-        Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01]).toString('base64'),
-        /not a valid PNG or WebP/,
-      ],
-    ])('rejects a thumbnail that is %s, without calling data-service', async (_label, badBase64, expectedError) => {
-      await expect(manager.uploadBasemapThumbnail(badBase64, CTX)).rejects.toThrow(expectedError);
+      ['an SVG, whose rendering would run the script it may carry', dataUrl('image/svg+xml'), /must be an image other than SVG/],
+      ['declared as HTML', dataUrl('text/html'), /must be an image other than SVG/],
+      ['declared as a generic binary', dataUrl('application/octet-stream'), /must be an image other than SVG/],
+      ['declared with no media type at all', `data:;base64,${THUMBNAIL_BASE64}`, /must be an image other than SVG/],
+      ['a media type smuggling a path separator', dataUrl('image/../../etc/passwd'), /must be an image other than SVG/],
+      ['bare base64 rather than a data URL', THUMBNAIL_BASE64, /must be a base64 data URL/],
+      ['an empty file', dataUrl('image/png', ''), /the thumbnail is empty/],
+    ])('rejects a thumbnail %s, without calling data-service', async (_label, badInput, expectedError) => {
+      await expect(manager.uploadBasemapThumbnail(badInput, CTX)).rejects.toThrow(expectedError);
       expect(mockedRequestExecutor).not.toHaveBeenCalled();
     });
 
     it('rejects a thumbnail exceeding the configured maximum size', async () => {
-      const oversized = Buffer.concat([buildPngBuffer(128, 128), Buffer.alloc(UPLOAD_MAX_SIZE_BYTES)]);
+      const oversized = imageBytes(UPLOAD_MAX_SIZE_BYTES + 1);
 
-      await expect(manager.uploadBasemapThumbnail(oversized.toString('base64'), CTX)).rejects.toThrow(/exceeds the maximum allowed size/);
+      await expect(manager.uploadBasemapThumbnail(dataUrl('image/png', oversized.toString('base64')), CTX)).rejects.toThrow(
+        /exceeds the maximum allowed size/
+      );
       expect(mockedRequestExecutor).not.toHaveBeenCalled();
     });
 
     it('accepts a thumbnail exactly at the configured maximum size', async () => {
-      const png = buildPngBuffer(128, 128);
-      const atLimit = Buffer.concat([png, Buffer.alloc(UPLOAD_MAX_SIZE_BYTES - png.length)]);
+      const atLimit = imageBytes(UPLOAD_MAX_SIZE_BYTES);
 
       expect(atLimit).toHaveLength(UPLOAD_MAX_SIZE_BYTES);
 
       mockedRequestExecutor.mockResolvedValueOnce(axiosRes('ok'));
 
-      await expect(manager.uploadBasemapThumbnail(atLimit.toString('base64'), CTX)).resolves.toEqual({
+      await expect(manager.uploadBasemapThumbnail(dataUrl('image/png', atLimit.toString('base64')), CTX)).resolves.toEqual({
         url: expect.stringMatching(/\.png$/) as unknown,
       });
     });
 
     it('rejects a thumbnail one byte over the configured maximum size', async () => {
-      const png = buildPngBuffer(128, 128);
-      const overLimit = Buffer.concat([png, Buffer.alloc(UPLOAD_MAX_SIZE_BYTES - png.length + 1)]);
+      const overLimit = imageBytes(UPLOAD_MAX_SIZE_BYTES + 1);
 
-      await expect(manager.uploadBasemapThumbnail(overLimit.toString('base64'), CTX)).rejects.toThrow(/exceeds the maximum allowed size/);
+      await expect(manager.uploadBasemapThumbnail(dataUrl('image/png', overLimit.toString('base64')), CTX)).rejects.toThrow(
+        /exceeds the maximum allowed size/
+      );
       expect(mockedRequestExecutor).not.toHaveBeenCalled();
     });
 
     it('propagates data-service upload failures', async () => {
       mockedRequestExecutor.mockRejectedValueOnce(new Error('upload failed'));
 
-      await expect(manager.uploadBasemapThumbnail(VALID_PNG_THUMBNAIL_BASE64, CTX)).rejects.toThrow('upload failed');
+      await expect(manager.uploadBasemapThumbnail(dataUrl('image/png'), CTX)).rejects.toThrow('upload failed');
     });
   });
 
@@ -784,8 +768,8 @@ describe('BasemapManager', () => {
       layers: SAMPLE_LAYERS,
       thumbnail: HOSTED_THUMBNAIL,
     };
-    const pngDataUrl = { url: `data:image/png;base64,${VALID_PNG_THUMBNAIL_BASE64}` };
-    const webpDataUrl = { url: `data:image/webp;base64,${VALID_WEBP_THUMBNAIL_BASE64}` };
+    const pngDataUrl = { url: dataUrl('image/png') };
+    const webpDataUrl = { url: dataUrl('image/webp') };
 
     function deleteCalls(): { url: string; method: string }[] {
       return mockedRequestExecutor.mock.calls.filter((call) => call[1] === 'DELETE').map((call) => ({ url: call[0].url, method: call[1] }));
@@ -1092,7 +1076,7 @@ describe('BasemapManager', () => {
 
   describe('streamBasemapImportValidation', () => {
     it("forwards the multipart stream as-is, under the caller's content-type, and passes the reviewed Basemap through", async () => {
-      const previewThumbnail = { url: `data:image/png;base64,${VALID_PNG_THUMBNAIL_BASE64}` };
+      const previewThumbnail = { url: dataUrl('image/png') };
       mockedRequestExecutor.mockResolvedValueOnce(
         axiosRes({ id: 'DUMMY', name: 'imported', isCurrent: false, isForPreview: false, thumbnail: previewThumbnail, layers: [] })
       );
@@ -1118,7 +1102,7 @@ describe('BasemapManager', () => {
     });
 
     it('passes the preview thumbnail through as-is (data URL), without uploading or hosting anything', async () => {
-      const previewThumbnail = { url: `data:image/png;base64,${VALID_PNG_THUMBNAIL_BASE64}` };
+      const previewThumbnail = { url: dataUrl('image/png') };
       mockedRequestExecutor.mockResolvedValueOnce(
         axiosRes({ id: 'DUMMY', name: 'imported', isCurrent: false, isForPreview: false, thumbnail: previewThumbnail, layers: [] })
       );
