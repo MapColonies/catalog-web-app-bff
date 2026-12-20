@@ -223,7 +223,7 @@ describe('Basemap GraphQL schema', () => {
     const uploadField = mutationType?.getFields().uploadBasemapThumbnail;
 
     expect(uploadField?.type.toString()).toBe('BasemapThumbnail!');
-    expect(uploadField?.args.map((arg) => arg.name)).toEqual(['base64']);
+    expect(uploadField?.args.map((arg) => arg.name)).toEqual(['dataUrl']);
   });
 
   it('exposes no import-validation mutation: the package travels over the REST multipart route instead', () => {

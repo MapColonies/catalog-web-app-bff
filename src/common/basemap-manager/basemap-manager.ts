@@ -2,13 +2,9 @@ import { randomUUID } from 'node:crypto';
 import type { Readable } from 'node:stream';
 import type { AxiosResponse } from 'axios';
 import FormData from 'form-data';
+import mimeTypes from 'mime-types';
 import { inject, singleton } from 'tsyringe';
-import {
-  type BasemapLayerInput as RestBasemapLayerInput,
-  type BasemapWriteInput as RestBasemapWriteInput,
-  type ImageMimeType,
-  sniffImageMimeType,
-} from '@map-colonies/app-shared';
+import { type BasemapLayerInput as RestBasemapLayerInput, type BasemapWriteInput as RestBasemapWriteInput } from '@map-colonies/app-shared';
 import { generateBasemapId as getBasemapId } from '@map-colonies/app-shared/node';
 import { Logger } from '@map-colonies/js-logger';
 import { ProductType, Domain as RestDomain } from '@map-colonies/types';
@@ -35,13 +31,11 @@ interface ILayersHolder {
 
 const KNOWN_PRODUCT_TYPES = new Set<string>(Object.values(ProductType));
 const THUMBNAIL_UPLOAD_PATH = 'basemaps/thumbnails';
-const EXTENSION_BY_MIME_TYPE: Record<ImageMimeType, string> = {
-  'image/png': 'png',
-  'image/webp': 'webp',
-};
 // eslint-disable-next-line @typescript-eslint/no-magic-numbers
 const DEFAULT_UPLOAD_MAX_SIZE_BYTES = 2 * 1024 * 1024;
-const DATA_URL_BASE64_PATTERN = /^data:[^,]*;base64,(.*)$/s;
+const DATA_URL_BASE64_PATTERN = /^data:(?<mediaType>[^;,]*)[^,]*;base64,(?<payload>.*)$/su;
+const SVG_SUBTYPE = 'svg+xml';
+const IMAGE_MEDIA_TYPE_PATTERN = /^image\/(?<subtype>[a-z0-9][a-z0-9.+-]*)$/u;
 
 const SAFE_THUMBNAIL_FILE_NAME = /^[^/\\%\0]+$/;
 
@@ -61,7 +55,22 @@ function toManagedThumbnailPath(url: string, dataServiceUrl: string): string | u
 
 function isThumbnailOf(path: string, basemapId: string): boolean {
   const fileName = path.slice(`${THUMBNAIL_UPLOAD_PATH}/`.length);
-  return Object.values(EXTENSION_BY_MIME_TYPE).some((extension) => fileName === `${basemapId}.${extension}`);
+  return fileNameExtension(fileName) !== undefined && fileName.slice(0, fileName.lastIndexOf('.')) === basemapId;
+}
+
+function fileNameExtension(fileName: string): string | undefined {
+  const dotIndex = fileName.lastIndexOf('.');
+  const extension = dotIndex > 0 ? fileName.slice(dotIndex + 1) : '';
+  return extension.length > 0 ? extension : undefined;
+}
+
+function thumbnailFileExtension(mediaType: string): string {
+  const subtype = IMAGE_MEDIA_TYPE_PATTERN.exec(mediaType.toLowerCase())?.groups?.subtype;
+  if (subtype === undefined || subtype === SVG_SUBTYPE) {
+    throw new Error(`the thumbnail must be an image other than SVG, but its media type is "${mediaType}"`);
+  }
+  const known = mimeTypes.extension(mediaType);
+  return known === false ? subtype : known;
 }
 
 function toFilePathParam(path: string): string {
@@ -207,8 +216,13 @@ export class BasemapManager {
     return this.withRepresentableProductTypes(res.data as Basemap);
   }
 
-  public async uploadBasemapThumbnail(thumbnailBase64: string, ctx: IContext): Promise<BasemapThumbnail> {
-    return this.uploadThumbnailBytes(Buffer.from(thumbnailBase64, 'base64'), ctx);
+  public async uploadBasemapThumbnail(thumbnailDataUrl: string, ctx: IContext): Promise<BasemapThumbnail> {
+    const dataUrlMatch = DATA_URL_BASE64_PATTERN.exec(thumbnailDataUrl);
+    if (!dataUrlMatch?.groups) {
+      throw new Error('the thumbnail must be a base64 data URL, e.g. "data:image/jpeg;base64,..."');
+    }
+    const { mediaType, payload } = dataUrlMatch.groups;
+    return this.uploadThumbnailBytes(Buffer.from(payload, 'base64'), thumbnailFileExtension(mediaType), ctx);
   }
 
   private async deleteThumbnailIfUnreferenced(url: string | undefined, ctx: IContext, reason: string): Promise<void> {
@@ -308,32 +322,37 @@ export class BasemapManager {
 
   private async copyThumbnailTo(url: string, basemapId: string, ctx: IContext): Promise<BasemapThumbnailInput> {
     const res = await requestExecutor({ url, exposureType: this.dataService.exposureType }, 'GET', { responseType: 'arraybuffer' }, ctx);
-    const copied = await this.uploadThumbnailBytes(Buffer.from(res.data as ArrayBuffer), ctx, basemapId);
+    const sourcePath = toManagedThumbnailPath(url, this.dataService.url) ?? '';
+    const extension = fileNameExtension(sourcePath.slice(`${THUMBNAIL_UPLOAD_PATH}/`.length));
+    if (extension === undefined) {
+      throw new Error(`cannot copy the thumbnail "${url}" - its file name has no extension to keep the image format`);
+    }
+    const copied = await this.uploadThumbnailBytes(Buffer.from(res.data as ArrayBuffer), extension, ctx, basemapId);
     this.logger.info(`[BasemapManager][updateBasemap] copied the kept thumbnail "${url}" to "${copied.url}"`);
     return { url: copied.url };
   }
 
   private async resolveThumbnail(thumbnail: BasemapThumbnailInput, ctx: IContext, basemapId?: string): Promise<BasemapThumbnailInput> {
     const dataUrlMatch = DATA_URL_BASE64_PATTERN.exec(thumbnail.url);
-    if (!dataUrlMatch) {
+    if (!dataUrlMatch?.groups) {
       return thumbnail;
     }
-    const hosted = await this.uploadThumbnailBytes(Buffer.from(dataUrlMatch[1], 'base64'), ctx, basemapId);
+    const { mediaType, payload } = dataUrlMatch.groups;
+    const hosted = await this.uploadThumbnailBytes(Buffer.from(payload, 'base64'), thumbnailFileExtension(mediaType), ctx, basemapId);
     return { url: hosted.url };
   }
 
-  private async uploadThumbnailBytes(buffer: Buffer, ctx: IContext, basemapId?: string): Promise<BasemapThumbnail> {
+  private async uploadThumbnailBytes(buffer: Buffer, extension: string, ctx: IContext, basemapId?: string): Promise<BasemapThumbnail> {
     if (buffer.length > this.uploadMaxSizeBytes) {
       throw new Error(`the thumbnail exceeds the maximum allowed size of ${this.uploadMaxSizeBytes} bytes`);
     }
-    const mimeType = sniffImageMimeType(buffer);
-    if (mimeType === undefined) {
-      throw new Error('the uploaded file is not a valid PNG or WebP image');
+    if (buffer.length === 0) {
+      throw new Error('the thumbnail is empty');
     }
 
-    const fileName = `${basemapId ?? randomUUID()}.${EXTENSION_BY_MIME_TYPE[mimeType]}`;
+    const fileName = `${basemapId ?? randomUUID()}.${extension}`;
     const form = new FormData();
-    form.append('file', buffer, { filename: fileName, contentType: mimeType });
+    form.append('file', buffer, { filename: fileName, contentType: mimeTypes.lookup(fileName) || 'application/octet-stream' });
 
     await requestExecutor(
       { url: `${this.dataService.url}/pvc/upload?path=${encodeURIComponent(THUMBNAIL_UPLOAD_PATH)}`, exposureType: this.dataService.exposureType },
