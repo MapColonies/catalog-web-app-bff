@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { AxiosRequestConfig, AxiosResponse } from 'axios';
 import { Logger } from '@map-colonies/js-logger';
@@ -84,12 +83,8 @@ function buildWebpBuffer(width: number, height: number): Buffer {
 const VALID_PNG_THUMBNAIL_BASE64 = buildPngBuffer(128, 128).toString('base64');
 const VALID_WEBP_THUMBNAIL_BASE64 = buildWebpBuffer(128, 128).toString('base64');
 
-function versionOf(base64: string): string {
-  return createHash('sha256').update(Buffer.from(base64, 'base64')).digest('hex').slice(0, 16);
-}
-
-function hostedThumbnailUrl(fileName: string, base64: string): string {
-  return `http://data-service/pvc/files/basemaps/thumbnails/${fileName}?v=${versionOf(base64)}`;
+function hostedThumbnailUrl(fileName: string): string {
+  return `http://data-service/pvc/files/basemaps/thumbnails/${fileName}`;
 }
 const HOSTED_THUMBNAIL = { url: 'http://data-service/pvc/files/basemaps/thumbnails/existing.png' };
 
@@ -297,7 +292,7 @@ describe('BasemapManager', () => {
       expect(uploadCall[0].url).toBe('http://data-service/pvc/upload?path=basemaps%2Fthumbnails');
       expect(createCall[0].url).toBe('http://basemap-api/basemaps');
       const body = createCall[2].data as { thumbnail: { url: string } };
-      expect(body.thumbnail.url).toBe(hostedThumbnailUrl(`${EXPECTED_ID}.png`, VALID_PNG_THUMBNAIL_BASE64));
+      expect(body.thumbnail.url).toBe(hostedThumbnailUrl(`${EXPECTED_ID}.png`));
       expect(body.thumbnail.url).not.toMatch(/^data:/);
     });
 
@@ -310,7 +305,7 @@ describe('BasemapManager', () => {
       await manager.createBasemap(dataUrlInput, CTX);
 
       const body = mockedRequestExecutor.mock.calls[2][2].data as { thumbnail: { url: string } };
-      expect(body.thumbnail.url).toBe(hostedThumbnailUrl(`${EXPECTED_ID}.webp`, VALID_WEBP_THUMBNAIL_BASE64));
+      expect(body.thumbnail.url).toBe(hostedThumbnailUrl(`${EXPECTED_ID}.webp`));
     });
 
     it('rejects a duplicate create without uploading anything, so the existing thumbnail is untouched', async () => {
@@ -467,7 +462,7 @@ describe('BasemapManager', () => {
       expect(uploadCall[0].url).toBe('http://data-service/pvc/upload?path=basemaps%2Fthumbnails');
       expect(updateCall[0].url).toBe('http://basemap-api/basemaps/1');
       const body = updateCall[2].data as { thumbnail: { url: string } };
-      expect(body.thumbnail.url).toBe(hostedThumbnailUrl(`${DERIVED_SAMPLE_ID}.webp`, VALID_WEBP_THUMBNAIL_BASE64));
+      expect(body.thumbnail.url).toBe(hostedThumbnailUrl(`${DERIVED_SAMPLE_ID}.webp`));
     });
 
     it('names the replacement thumbnail after the id derived from the updated layers, not after the id being updated', async () => {
@@ -481,7 +476,7 @@ describe('BasemapManager', () => {
       await manager.updateBasemap('existing-uuid-id', dataUrlInput, CTX);
 
       const body = mockedRequestExecutor.mock.calls[3][2].data as { thumbnail: { url: string } };
-      expect(body.thumbnail.url).toBe(hostedThumbnailUrl(`${DERIVED_SAMPLE_ID}.png`, VALID_PNG_THUMBNAIL_BASE64));
+      expect(body.thumbnail.url).toBe(hostedThumbnailUrl(`${DERIVED_SAMPLE_ID}.png`));
       expect(body.thumbnail.url).not.toContain('existing-uuid-id');
       expect(mockedRequestExecutor.mock.calls.map((call) => call[1])).toEqual(['GET', 'GET', 'POST', 'PUT', 'GET', 'DELETE']);
       expect(mockedRequestExecutor.mock.calls[3][0].url).toBe('http://basemap-api/basemaps/existing-uuid-id');
@@ -496,7 +491,7 @@ describe('BasemapManager', () => {
       await manager.updateBasemap(DERIVED_SAMPLE_ID, dataUrlInput, CTX);
 
       const body = mockedRequestExecutor.mock.calls[2][2].data as { thumbnail: { url: string } };
-      expect(body.thumbnail.url).toBe(hostedThumbnailUrl(`${DERIVED_SAMPLE_ID}.png`, VALID_PNG_THUMBNAIL_BASE64));
+      expect(body.thumbnail.url).toBe(hostedThumbnailUrl(`${DERIVED_SAMPLE_ID}.png`));
       expect(mockedRequestExecutor.mock.calls.map((call) => call[1])).toEqual(['GET', 'POST', 'PUT']);
     });
 
@@ -524,7 +519,6 @@ describe('BasemapManager', () => {
 
     describe('when the layer composition changes the basemap id', () => {
       const KEPT_BYTES = buildPngBuffer(64, 64);
-      const KEPT_BASE64 = KEPT_BYTES.toString('base64');
 
       it('copies a kept thumbnail that is named after the old id to a file named after the new one, then removes the old file', async () => {
         mockCurrentThumbnail('http://data-service/pvc/files/basemaps/thumbnails/old-id.png');
@@ -542,7 +536,7 @@ describe('BasemapManager', () => {
         expect(calls[2][0].url).toBe('http://data-service/pvc/files/basemaps/thumbnails/old-id.png');
         expect(calls[2][2].responseType).toBe('arraybuffer');
         const body = calls[4][2].data as { thumbnail: { url: string } };
-        expect(body.thumbnail.url).toBe(hostedThumbnailUrl(`${DERIVED_SAMPLE_ID}.png`, KEPT_BASE64));
+        expect(body.thumbnail.url).toBe(hostedThumbnailUrl(`${DERIVED_SAMPLE_ID}.png`));
         expect(calls[6][0].url).toBe('http://data-service/pvc/files/basemaps/thumbnails/old-id.png');
         expect(calls[6][1]).toBe('DELETE');
       });
@@ -596,10 +590,11 @@ describe('BasemapManager', () => {
     });
   });
 
-  describe('thumbnail url versioning', () => {
+  describe('thumbnail urls', () => {
+    const MANAGED = 'http://data-service/pvc/files/basemaps/thumbnails/1.png';
     const otherPng = buildPngBuffer(64, 64).toString('base64');
     const input: BasemapInput = {
-      name: 'versioned-basemap',
+      name: 'thumbnail-url-basemap',
       isCurrent: false,
       isForPreview: false,
       layers: SAMPLE_LAYERS,
@@ -621,71 +616,48 @@ describe('BasemapManager', () => {
       return thumbnailOfPut();
     }
 
-    it('tags an uploaded thumbnail with a content hash while keeping the <basemapId>.<ext> file name', async () => {
+    it('persists the canonical url of an uploaded thumbnail', async () => {
       const url = await updateWith(VALID_PNG_THUMBNAIL_BASE64);
 
-      expect(url).toBe(`http://data-service/pvc/files/basemaps/thumbnails/${DERIVED_SAMPLE_ID}.png?v=${versionOf(VALID_PNG_THUMBNAIL_BASE64)}`);
-      expect(new URL(url).pathname).toBe(`/pvc/files/basemaps/thumbnails/${DERIVED_SAMPLE_ID}.png`);
+      expect(url).toBe(`http://data-service/pvc/files/basemaps/thumbnails/${DERIVED_SAMPLE_ID}.png`);
+      expect(url).not.toContain('?');
     });
 
-    it('gives the same url when the identical image is uploaded again', async () => {
-      expect(await updateWith(VALID_PNG_THUMBNAIL_BASE64)).toBe(await updateWith(VALID_PNG_THUMBNAIL_BASE64));
-    });
-
-    it('gives a different url when the thumbnail content changes', async () => {
+    it('gives the same url when the thumbnail content changes, since the file name is deterministic', async () => {
       const first = await updateWith(VALID_PNG_THUMBNAIL_BASE64);
       const second = await updateWith(otherPng);
 
-      expect(second).not.toBe(first);
-      expect(new URL(second).pathname).toBe(new URL(first).pathname);
-      expect(new URL(second).searchParams.get('v')).not.toBe(new URL(first).searchParams.get('v'));
+      expect(second).toBe(first);
     });
 
-    it('derives the version from the bytes rather than the time, so it is stable across uploads', async () => {
-      const url = await updateWith(VALID_PNG_THUMBNAIL_BASE64);
-
-      expect(new URL(url).searchParams.get('v')).toBe(versionOf(VALID_PNG_THUMBNAIL_BASE64));
-      expect(new URL(url).searchParams.get('v')).toMatch(/^[0-9a-f]{16}$/);
-    });
-
-    it('leaves an already-hosted url untouched, version parameter and all', async () => {
-      const versioned = { url: 'http://data-service/pvc/files/basemaps/thumbnails/1.png?v=0123456789abcdef' };
-      mockCurrentThumbnail(versioned.url);
+    it('persists a hosted url exactly as it arrived, parameters and fragment included', async () => {
+      const decorated = { url: `${MANAGED}?token=SECRET#preview` };
+      mockCurrentThumbnail(decorated.url);
       mockedRequestExecutor.mockResolvedValueOnce(axiosRes(SAMPLE_BASEMAP));
 
-      await manager.updateBasemap(DERIVED_SAMPLE_ID, { ...input, thumbnail: versioned }, CTX);
+      await manager.updateBasemap(DERIVED_SAMPLE_ID, { ...input, thumbnail: decorated }, CTX);
 
-      expect(thumbnailOfPut()).toBe(versioned.url);
+      expect(thumbnailOfPut()).toBe(decorated.url);
       expect(mockedRequestExecutor.mock.calls.map((call) => call[1])).toEqual(['GET', 'PUT']);
     });
 
-    it('does not add a version when a basemap is retrieved', async () => {
-      const stored = { url: 'http://data-service/pvc/files/basemaps/thumbnails/1.png?v=0123456789abcdef' };
+    it('leaves an externally hosted url exactly as it is, signed parameters and all', async () => {
+      const external = { url: 'https://cdn.example.com/thumb.png?Expires=1700000000&X-Amz-Signature=abc' };
+      mockCurrentThumbnail(external.url);
+      mockedRequestExecutor.mockResolvedValueOnce(axiosRes(SAMPLE_BASEMAP));
+
+      await manager.updateBasemap(DERIVED_SAMPLE_ID, { ...input, thumbnail: external }, CTX);
+
+      expect(thumbnailOfPut()).toBe(external.url);
+    });
+
+    it('does not rewrite a stored url when a basemap is retrieved', async () => {
+      const stored = { url: `${MANAGED}?token=SECRET` };
       mockedRequestExecutor.mockResolvedValueOnce(axiosRes({ id: '1', name: 'a', thumbnail: stored, layers: [] }));
 
       const basemap = await manager.getBasemap('1', CTX);
 
       expect(basemap.thumbnail).toEqual(stored);
-    });
-
-    it('appends the version with & when the data-service url already carries a query', async () => {
-      const queryConfig = {
-        get: jest.fn((key: string): unknown =>
-          key === 'dataService' ? { url: 'http://data-service?proxy=1', exposureType: 'ROUTE' } : configGet(key)
-        ),
-      } as unknown as IConfig;
-      const withQuery = new BasemapManager(queryConfig, mockLogger);
-      mockedRequestExecutor.mockReset();
-      mockCurrentThumbnail();
-      mockedRequestExecutor.mockResolvedValueOnce(axiosRes('ok'));
-      mockedRequestExecutor.mockResolvedValueOnce(axiosRes(SAMPLE_BASEMAP));
-      mockCleanupDeletes();
-
-      await withQuery.updateBasemap(DERIVED_SAMPLE_ID, { ...input, thumbnail: { url: `data:image/png;base64,${VALID_PNG_THUMBNAIL_BASE64}` } }, CTX);
-
-      expect(thumbnailOfPut()).toBe(
-        `http://data-service?proxy=1/pvc/files/basemaps/thumbnails/${DERIVED_SAMPLE_ID}.png&v=${versionOf(VALID_PNG_THUMBNAIL_BASE64)}`
-      );
     });
   });
 
@@ -821,7 +793,7 @@ describe('BasemapManager', () => {
 
     describe('after a basemap is deleted', () => {
       it('deletes the thumbnail file it was using', async () => {
-        mockCurrentThumbnail(`${MANAGED}?v=0123456789abcdef`);
+        mockCurrentThumbnail(`${MANAGED}?token=SECRET`);
         mockedRequestExecutor.mockResolvedValueOnce(axiosRes(undefined));
         mockCleanupDeletes();
 
@@ -846,7 +818,7 @@ describe('BasemapManager', () => {
       it('keeps a file another basemap still references', async () => {
         mockCurrentThumbnail(MANAGED);
         mockedRequestExecutor.mockResolvedValueOnce(axiosRes(undefined));
-        mockedRequestExecutor.mockResolvedValueOnce(axiosRes([{ id: 'other', thumbnail: { url: `${MANAGED}?v=other#preview` } }]));
+        mockedRequestExecutor.mockResolvedValueOnce(axiosRes([{ id: 'other', thumbnail: { url: `${MANAGED}?token=OTHER#preview` } }]));
 
         await manager.deleteBasemap('1', CTX);
 
@@ -1028,11 +1000,11 @@ describe('BasemapManager', () => {
     describe('file path extraction', () => {
       it.each([
         ['a plain url', MANAGED, 'http://data-service/pvc/files/basemaps/thumbnails/1.png'],
-        ['a versioned url', `${MANAGED}?v=0123456789abcdef`, 'http://data-service/pvc/files/basemaps/thumbnails/1.png'],
-        ['a tokenized url', `${MANAGED}?v=abc&token=SECRET`, 'http://data-service/pvc/files/basemaps/thumbnails/1.png'],
+        ['a url with a query', `${MANAGED}?token=SECRET`, 'http://data-service/pvc/files/basemaps/thumbnails/1.png'],
+        ['a url with several parameters', `${MANAGED}?expires=1&token=SECRET`, 'http://data-service/pvc/files/basemaps/thumbnails/1.png'],
         ['a fragment', `${MANAGED}#frag`, 'http://data-service/pvc/files/basemaps/thumbnails/1.png'],
-        ['a query and a fragment', `${MANAGED}?v=0123456789abcdef#frag`, 'http://data-service/pvc/files/basemaps/thumbnails/1.png'],
-        ['a fragment carrying a question mark', `${MANAGED}#frag?v=abc`, 'http://data-service/pvc/files/basemaps/thumbnails/1.png'],
+        ['a query and a fragment', `${MANAGED}?token=SECRET#frag`, 'http://data-service/pvc/files/basemaps/thumbnails/1.png'],
+        ['a fragment carrying a question mark', `${MANAGED}#frag?token=SECRET`, 'http://data-service/pvc/files/basemaps/thumbnails/1.png'],
         [
           'a name needing escaping',
           'http://data-service/pvc/files/basemaps/thumbnails/a%20b.png',
@@ -1065,7 +1037,7 @@ describe('BasemapManager', () => {
         ['a different host', 'http://evil.example.com/pvc/files/basemaps/thumbnails/1.png'],
         ['a port-normalised host', 'http://data-service:80/pvc/files/basemaps/thumbnails/1.png'],
         ['an empty file name', 'http://data-service/pvc/files/basemaps/thumbnails/'],
-        ['an empty file name behind a query', 'http://data-service/pvc/files/basemaps/thumbnails/?v=0123456789abcdef'],
+        ['an empty file name behind a query', 'http://data-service/pvc/files/basemaps/thumbnails/?token=SECRET'],
         ['a data url', 'data:image/png;base64,iVBORw0KGgo='],
       ])('refuses to delete %s', async (_label, stored) => {
         mockCurrentThumbnail(stored);
