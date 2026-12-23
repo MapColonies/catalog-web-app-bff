@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [4.7.5](https://github.com/MapColonies/catalog-web-app-bff/compare/v4.7.4...v4.7.5) (2026-12-23)
+
+
+### Bug Fixes
+
+* add token to bmm ([#377](https://github.com/MapColonies/catalog-web-app-bff/issues/377)) ([0c5ddc0](https://github.com/MapColonies/catalog-web-app-bff/commit/0c5ddc01ded675254d749c8ba03b854dd9aaf8d6))
+
 ## [4.7.4](https://github.com/MapColonies/catalog-web-app-bff/compare/v4.7.3...v4.7.4) (2026-12-20)
 
 
