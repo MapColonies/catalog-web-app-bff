@@ -32,7 +32,7 @@ export class BasemapResolver {
     try {
       return await this.basemapManager.getBasemap(id, ctx);
     } catch (err) {
-      this.logger.error(`[BasemapManager][basemap][ERROR] ${extractErrorMessage(err)}`);
+      this.logger.error({ basemapId: id }, '[BasemapManager][basemap][ERROR] %s', extractErrorMessage(err));
       throw err;
     }
   }
@@ -52,7 +52,7 @@ export class BasemapResolver {
     try {
       return await this.basemapManager.updateBasemap(id, data, ctx);
     } catch (err) {
-      this.logger.error(`[BasemapManager][updateBasemap][ERROR] ${extractErrorMessage(err)}`);
+      this.logger.error({ basemapId: id }, '[BasemapManager][updateBasemap][ERROR] %s', extractErrorMessage(err));
       throw err;
     }
   }
@@ -72,7 +72,7 @@ export class BasemapResolver {
     try {
       return await this.basemapManager.deleteBasemap(id, ctx);
     } catch (err) {
-      this.logger.error(`[BasemapManager][deleteBasemap][ERROR] ${extractErrorMessage(err)}`);
+      this.logger.error({ basemapId: id }, '[BasemapManager][deleteBasemap][ERROR] %s', extractErrorMessage(err));
       throw err;
     }
   }
