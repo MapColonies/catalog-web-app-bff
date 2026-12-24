@@ -291,11 +291,29 @@ describe('BasemapManager', () => {
       mockedRequestExecutor.mockResolvedValueOnce(axiosRes(SAMPLE_BASEMAP)); // the id is already taken
       const dataUrlInput: BasemapInput = { ...input, thumbnail: { url: dataUrl('image/png') } };
 
-      await expect(manager.createBasemap(dataUrlInput, CTX)).rejects.toThrow(
-        `a basemap with the same set of layer sources already exists (id "${EXPECTED_ID}")`
+      const failure = manager.createBasemap(dataUrlInput, CTX);
+
+      await expect(failure).rejects.toThrow(
+        new Error('basemap "basemap-1" already has the same set of layer sources - update that basemap instead of creating a duplicate')
       );
+      await expect(failure).rejects.not.toThrow(EXPECTED_ID);
+      expect(mockLogger.warn).toHaveBeenCalledWith({ basemapId: EXPECTED_ID }, expect.any(String));
       expect(mockedRequestExecutor).toHaveBeenCalledTimes(1);
       expect(mockedRequestExecutor.mock.calls[0][1]).toBe('GET');
+    });
+
+    it.each([
+      ['quotes, HTML and Hebrew', `מפה "ראשית" <img src=x onerror="alert(1)"> 'x' &amp;`, (name: string) => `basemap "${name}"`],
+      ['no name', undefined, () => 'a basemap'],
+      ['a blank name', '  ', () => 'a basemap'],
+    ])('names the existing basemap in a duplicate-create error verbatim, or generically (%s)', async (_label, name, expectedSubject) => {
+      mockedRequestExecutor.mockResolvedValueOnce(axiosRes({ ...SAMPLE_BASEMAP, name }));
+
+      await expect(manager.createBasemap(input, CTX)).rejects.toThrow(
+        new Error(
+          `${expectedSubject(name as string)} already has the same set of layer sources - update that basemap instead of creating a duplicate`
+        )
+      );
     });
 
     it('propagates a non-404 failure of the id pre-check without uploading anything', async () => {
@@ -536,9 +554,16 @@ describe('BasemapManager', () => {
         mockedRequestExecutor.mockResolvedValueOnce(axiosRes({ ...SAMPLE_BASEMAP, id: DERIVED_SAMPLE_ID })); // the id is taken
         const keptInput: BasemapInput = { ...input, thumbnail: { url: 'http://data-service/pvc/files/basemaps/thumbnails/old-id.png' } };
 
-        await expect(manager.updateBasemap('old-id', keptInput, CTX)).rejects.toThrow(
-          `another basemap already has the set of layer sources this update would give basemap "old-id" (id "${DERIVED_SAMPLE_ID}")`
+        const failure = manager.updateBasemap('old-id', keptInput, CTX);
+
+        await expect(failure).rejects.toThrow(
+          new Error(
+            'basemap "basemap-1" already has the set of layer sources this update would give this basemap - edit or delete that basemap first'
+          )
         );
+        await expect(failure).rejects.not.toThrow(DERIVED_SAMPLE_ID);
+        await expect(failure).rejects.not.toThrow('old-id');
+        expect(mockLogger.warn).toHaveBeenCalledWith({ basemapId: 'old-id', conflictingBasemapId: DERIVED_SAMPLE_ID }, expect.any(String));
         expect(mockedRequestExecutor.mock.calls.map((call) => call[1])).toEqual(['GET', 'GET']);
       });
 

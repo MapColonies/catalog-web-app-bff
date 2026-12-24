@@ -73,6 +73,10 @@ function thumbnailFileExtension(mediaType: string): string {
   return known === false ? subtype : known;
 }
 
+function describeBasemap(basemap: { name?: unknown }, fallback: string): string {
+  return typeof basemap.name === 'string' && basemap.name.trim() !== '' ? `basemap "${basemap.name}"` : fallback;
+}
+
 function toFilePathParam(path: string): string {
   return path
     .split('/')
@@ -114,9 +118,11 @@ export class BasemapManager {
     this.logger.info(`[BasemapManager][createBasemap] ${stringifyObject({ name: input.name })}`);
     const layers = input.layers.map((layer) => this.toRestLayer(layer));
     const id = getBasemapId(layers);
-    if (await this.basemapExists(id, ctx)) {
+    const existing = await this.findBasemap(id, ctx);
+    if (existing !== undefined) {
+      this.logger.warn({ basemapId: id }, '[BasemapManager][createBasemap] refused: a basemap with the same set of layer sources already exists');
       throw new Error(
-        `a basemap with the same set of layer sources already exists (id "${id}") - basemap ids are derived from their layers, so update that basemap instead of creating a duplicate`
+        `${describeBasemap(existing, 'a basemap')} already has the same set of layer sources - update that basemap instead of creating a duplicate`
       );
     }
     const thumbnail = await this.resolveThumbnail(input.thumbnail, ctx, id);
@@ -276,18 +282,18 @@ export class BasemapManager {
     }
   }
 
-  private async basemapExists(id: string, ctx: IContext): Promise<boolean> {
+  private async findBasemap(id: string, ctx: IContext): Promise<Basemap | undefined> {
     try {
-      await requestExecutor(
+      const res = await requestExecutor(
         { url: `${this.service.url}/basemaps/${encodeURIComponent(id)}`, exposureType: this.service.exposureType },
         'GET',
         {},
         ctx
       );
-      return true;
+      return res.data as Basemap;
     } catch (error) {
       if ((error as { response?: { status?: number } }).response?.status === StatusCodes.NOT_FOUND) {
-        return false;
+        return undefined;
       }
       throw error;
     }
@@ -313,9 +319,17 @@ export class BasemapManager {
   }
 
   private async assertDerivedIdIsFree(currentId: string, nextId: string, ctx: IContext): Promise<void> {
-    if (await this.basemapExists(nextId, ctx)) {
+    const occupant = await this.findBasemap(nextId, ctx);
+    if (occupant !== undefined) {
+      this.logger.warn(
+        { basemapId: currentId, conflictingBasemapId: nextId },
+        '[BasemapManager][updateBasemap] refused: another basemap already has the set of layer sources this update would give'
+      );
       throw new Error(
-        `another basemap already has the set of layer sources this update would give basemap "${currentId}" (id "${nextId}") - basemap ids are derived from their layers, so edit or delete that basemap first`
+        `${describeBasemap(
+          occupant,
+          'another basemap'
+        )} already has the set of layer sources this update would give this basemap - edit or delete that basemap first`
       );
     }
   }
