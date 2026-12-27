@@ -84,6 +84,7 @@ describe('StreamingController#getBasemapExport', () => {
     expect(res.headers['content-disposition']).toBe(UPSTREAM_DISPOSITION);
     expect(res.headers['content-length']).toBe(String(ZIP_BYTES.byteLength));
     expect(streamBasemapExport).toHaveBeenCalledWith('b1', { requestHeaders: {} });
+    expect(mockLogger.info).toHaveBeenCalledWith('[Streaming][getBasemapExport] exported id: b1');
   });
 
   it('forwards the incoming request headers, so authentication survives the proxy hop', async () => {

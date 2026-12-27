@@ -297,7 +297,7 @@ describe('BasemapManager', () => {
         new Error('basemap "basemap-1" already has the same set of layer sources - update that basemap instead of creating a duplicate')
       );
       await expect(failure).rejects.not.toThrow(EXPECTED_ID);
-      expect(mockLogger.warn).toHaveBeenCalledWith({ basemapId: EXPECTED_ID }, expect.any(String));
+      expect(mockLogger.warn).toHaveBeenCalledWith(expect.stringContaining(`id: ${EXPECTED_ID}`));
       expect(mockedRequestExecutor).toHaveBeenCalledTimes(1);
       expect(mockedRequestExecutor.mock.calls[0][1]).toBe('GET');
     });
@@ -563,7 +563,7 @@ describe('BasemapManager', () => {
         );
         await expect(failure).rejects.not.toThrow(DERIVED_SAMPLE_ID);
         await expect(failure).rejects.not.toThrow('old-id');
-        expect(mockLogger.warn).toHaveBeenCalledWith({ basemapId: 'old-id', conflictingBasemapId: DERIVED_SAMPLE_ID }, expect.any(String));
+        expect(mockLogger.warn).toHaveBeenCalledWith(expect.stringContaining(`id: old-id, conflicting id: ${DERIVED_SAMPLE_ID}`));
         expect(mockedRequestExecutor.mock.calls.map((call) => call[1])).toEqual(['GET', 'GET']);
       });
 
@@ -768,6 +768,51 @@ describe('BasemapManager', () => {
       mockedRequestExecutor.mockRejectedValueOnce(new Error('upload failed'));
 
       await expect(manager.uploadBasemapThumbnail(dataUrl('image/png'), CTX)).rejects.toThrow('upload failed');
+    });
+  });
+
+  describe('transaction logs', () => {
+    const input: BasemapInput = { name: 'logged', isCurrent: true, isForPreview: false, layers: SAMPLE_LAYERS, thumbnail: HOSTED_THUMBNAIL };
+
+    it('logs the start and the completion of a create with the basemap name and id', async () => {
+      mockIdIsFree();
+      mockedRequestExecutor.mockResolvedValueOnce(axiosRes(SAMPLE_BASEMAP));
+
+      await manager.createBasemap(input, CTX);
+
+      expect(mockLogger.info).toHaveBeenCalledWith("[BasemapManager][createBasemap] name: 'logged', isCurrent: true, isForPreview: false");
+      expect(mockLogger.info).toHaveBeenCalledWith("[BasemapManager][createBasemap] created id: 1, name: 'basemap-1'");
+    });
+
+    it('logs the start of an update with the default roles it asks for, so a make-default shows, and its completion', async () => {
+      mockCurrentThumbnail();
+      mockedRequestExecutor.mockResolvedValueOnce(axiosRes(SAMPLE_BASEMAP));
+
+      await manager.updateBasemap('1', input, CTX);
+
+      expect(mockLogger.info).toHaveBeenCalledWith("[BasemapManager][updateBasemap] id: 1, name: 'logged', isCurrent: true, isForPreview: false");
+      expect(mockLogger.info).toHaveBeenCalledWith("[BasemapManager][updateBasemap] updated id: 1, newId: '1', name: 'basemap-1'");
+    });
+
+    it('logs the completion of a delete with the name read for the thumbnail cleanup, with no extra request', async () => {
+      mockCurrentThumbnail();
+      mockedRequestExecutor.mockResolvedValueOnce(axiosRes(undefined));
+      mockCleanupDeletes();
+
+      await manager.deleteBasemap('1', CTX);
+
+      expect(mockLogger.info).toHaveBeenCalledWith("[BasemapManager][deleteBasemap] deleted id: 1, name: 'basemap-1'");
+    });
+
+    it('logs the completion of an import validation with the package name, never its bytes', async () => {
+      mockedRequestExecutor.mockResolvedValueOnce(
+        axiosRes({ ...SAMPLE_BASEMAP, id: 'DUMMY', name: 'imported', thumbnail: { url: dataUrl('image/png') } })
+      );
+
+      await manager.streamBasemapImportValidation(Readable.from([Buffer.from('zip')]), MULTIPART_CONTENT_TYPE, 3, CTX);
+
+      expect(mockLogger.info).toHaveBeenCalledWith("[BasemapManager][streamBasemapImportValidation] validated name: 'imported', layers: 0");
+      expect(mockLogger.info).not.toHaveBeenCalledWith(expect.stringContaining('base64'));
     });
   });
 
