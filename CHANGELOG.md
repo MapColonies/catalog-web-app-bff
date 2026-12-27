@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [4.7.6](https://github.com/MapColonies/catalog-web-app-bff/compare/v4.7.5...v4.7.6) (2026-12-27)
+
+
+### Bug Fixes
+
+* error messages should show name instead of id ([#379](https://github.com/MapColonies/catalog-web-app-bff/issues/379)) ([684c41c](https://github.com/MapColonies/catalog-web-app-bff/commit/684c41ccfe6858a3796eb6d9ae2e6edbd39469ce))
+
 ## [4.7.5](https://github.com/MapColonies/catalog-web-app-bff/compare/v4.7.4...v4.7.5) (2026-12-23)
 
 
