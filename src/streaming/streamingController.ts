@@ -44,8 +44,11 @@ export class StreamingController {
       }
 
       response.data.on('error', (streamErr) => {
-        this.logger.error('[Streaming][getBasemapExport][ERROR]: %s', streamErr.message);
+        this.logger.error(`[Streaming][getBasemapExport][ERROR] id: ${basemapId} ${streamErr.message}`);
         res.destroy(streamErr);
+      });
+      res.once('finish', () => {
+        this.logger.info(`[Streaming][getBasemapExport] exported id: ${basemapId}`);
       });
 
       response.data.pipe(res);

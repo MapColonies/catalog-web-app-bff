@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Readable } from 'node:stream';
 import type { AxiosResponse } from 'axios';
 import FormData from 'form-data';
-import mimeTypes from 'mime-types';
+import { extension as extensionOfMediaType, lookup as lookupMediaType } from 'mime-types';
 import { inject, singleton } from 'tsyringe';
 import { type BasemapLayerInput as RestBasemapLayerInput, type BasemapWriteInput as RestBasemapWriteInput } from '@map-colonies/app-shared';
 import { generateBasemapId as getBasemapId } from '@map-colonies/app-shared/node';
@@ -69,8 +69,12 @@ function thumbnailFileExtension(mediaType: string): string {
   if (subtype === undefined || subtype === SVG_SUBTYPE) {
     throw new Error(`the thumbnail must be an image other than SVG, but its media type is "${mediaType}"`);
   }
-  const known = mimeTypes.extension(mediaType);
+  const known = extensionOfMediaType(mediaType);
   return known === false ? subtype : known;
+}
+
+function describeBasemap(basemap: { name?: unknown }, fallback: string): string {
+  return typeof basemap.name === 'string' && basemap.name.trim() !== '' ? `basemap "${basemap.name}"` : fallback;
 }
 
 function toFilePathParam(path: string): string {
@@ -111,12 +115,16 @@ export class BasemapManager {
   }
 
   public async createBasemap(input: BasemapInput, ctx: IContext): Promise<Basemap> {
-    this.logger.info(`[BasemapManager][createBasemap] ${stringifyObject({ name: input.name })}`);
+    this.logger.info(
+      `[BasemapManager][createBasemap] ${stringifyObject({ name: input.name, isCurrent: input.isCurrent, isForPreview: input.isForPreview })}`
+    );
     const layers = input.layers.map((layer) => this.toRestLayer(layer));
     const id = getBasemapId(layers);
-    if (await this.basemapExists(id, ctx)) {
+    const existing = await this.findBasemap(id, ctx);
+    if (existing !== undefined) {
+      this.logger.warn(`[BasemapManager][createBasemap] refused - a basemap with the same set of layer sources already exists, id: ${id}`);
       throw new Error(
-        `a basemap with the same set of layer sources already exists (id "${id}") - basemap ids are derived from their layers, so update that basemap instead of creating a duplicate`
+        `${describeBasemap(existing, 'a basemap')} already has the same set of layer sources - update that basemap instead of creating a duplicate`
       );
     }
     const thumbnail = await this.resolveThumbnail(input.thumbnail, ctx, id);
@@ -130,7 +138,9 @@ export class BasemapManager {
         { data: body },
         ctx
       );
-      return this.withRepresentableProductTypes(res.data as Basemap);
+      const created = res.data as Basemap;
+      this.logger.info(`[BasemapManager][createBasemap] created id: ${created.id}, ${stringifyObject({ name: created.name })}`);
+      return this.withRepresentableProductTypes(created);
     } catch (error) {
       await this.deleteThumbnailIfUnreferenced(uploaded, ctx, `create of basemap "${id}" failed`);
       throw error;
@@ -138,11 +148,17 @@ export class BasemapManager {
   }
 
   public async updateBasemap(id: string, input: BasemapInput, ctx: IContext): Promise<Basemap> {
-    this.logger.info(`[BasemapManager][updateBasemap] id: ${id}, ${stringifyObject({ name: input.name })}`);
+    this.logger.info(
+      `[BasemapManager][updateBasemap] id: ${id}, ${stringifyObject({
+        name: input.name,
+        isCurrent: input.isCurrent,
+        isForPreview: input.isForPreview,
+      })}`
+    );
     const layers = input.layers.map((layer) => this.toRestLayer(layer));
     const nextId = getBasemapId(layers);
-    const previousUrl = await this.readThumbnailUrl(id, ctx);
-    const thumbnail = await this.resolveThumbnailForUpdate(input.thumbnail, id, nextId, ctx);
+    const previousUrl = (await this.readCurrentBasemap(id, ctx))?.thumbnail.url;
+    const thumbnail = await this.resolveThumbnailForUpdate(input, id, nextId, ctx);
     const body = this.toRestWriteInput({ ...input, thumbnail }, layers);
 
     const previousPath = toManagedThumbnailPath(previousUrl ?? '', this.dataService.url);
@@ -158,10 +174,12 @@ export class BasemapManager {
         { data: body },
         ctx
       );
+      const updated = res.data as Basemap;
+      this.logger.info(`[BasemapManager][updateBasemap] updated id: ${id}, ${stringifyObject({ newId: updated.id, name: updated.name })}`);
       if (movedToAnotherFile) {
         await this.deleteThumbnailIfUnreferenced(previousUrl, ctx, `basemap "${id}" updated to a new thumbnail file`);
       }
-      return this.withRepresentableProductTypes(res.data as Basemap);
+      return this.withRepresentableProductTypes(updated);
     } catch (error) {
       if (uploadedANewFile) {
         await this.deleteThumbnailIfUnreferenced(uploaded, ctx, `update of basemap "${id}" failed`);
@@ -172,7 +190,7 @@ export class BasemapManager {
 
   public async deleteBasemap(id: string, ctx: IContext): Promise<string> {
     this.logger.info(`[BasemapManager][deleteBasemap] id: ${id}`);
-    const thumbnailUrl = await this.readThumbnailUrl(id, ctx);
+    const current = await this.readCurrentBasemap(id, ctx);
 
     await requestExecutor(
       { url: `${this.service.url}/basemaps/${encodeURIComponent(id)}`, exposureType: this.service.exposureType },
@@ -180,8 +198,9 @@ export class BasemapManager {
       {},
       ctx
     );
+    this.logger.info(`[BasemapManager][deleteBasemap] deleted id: ${id}, ${stringifyObject({ name: current?.name })}`);
 
-    await this.deleteThumbnailIfUnreferenced(thumbnailUrl, ctx, `basemap "${id}" deleted`);
+    await this.deleteThumbnailIfUnreferenced(current?.thumbnail.url, ctx, `basemap "${id}" deleted`);
     return 'ok';
   }
 
@@ -213,7 +232,11 @@ export class BasemapManager {
       { data: packageStream, headers, maxBodyLength: Infinity, maxContentLength: Infinity },
       ctx
     );
-    return this.withRepresentableProductTypes(res.data as Basemap);
+    const review = res.data as Basemap;
+    this.logger.info(
+      `[BasemapManager][streamBasemapImportValidation] validated ${stringifyObject({ name: review.name, layers: review.layers.length })}`
+    );
+    return this.withRepresentableProductTypes(review);
   }
 
   public async uploadBasemapThumbnail(thumbnailDataUrl: string, ctx: IContext): Promise<BasemapThumbnail> {
@@ -261,7 +284,7 @@ export class BasemapManager {
       .map((basemap) => basemap.id);
   }
 
-  private async readThumbnailUrl(id: string, ctx: IContext): Promise<string | undefined> {
+  private async readCurrentBasemap(id: string, ctx: IContext): Promise<Basemap | undefined> {
     try {
       const res = await requestExecutor(
         { url: `${this.service.url}/basemaps/${encodeURIComponent(id)}`, exposureType: this.service.exposureType },
@@ -269,36 +292,32 @@ export class BasemapManager {
         {},
         ctx
       );
-      return (res.data as { thumbnail?: { url?: string } }).thumbnail?.url;
+      return res.data as Basemap;
     } catch (error) {
       this.logger.warn(`[BasemapManager][cleanup] could not read the current thumbnail of basemap "${id}": ${String(error)}`);
       return undefined;
     }
   }
 
-  private async basemapExists(id: string, ctx: IContext): Promise<boolean> {
+  private async findBasemap(id: string, ctx: IContext): Promise<Basemap | undefined> {
     try {
-      await requestExecutor(
+      const res = await requestExecutor(
         { url: `${this.service.url}/basemaps/${encodeURIComponent(id)}`, exposureType: this.service.exposureType },
         'GET',
         {},
         ctx
       );
-      return true;
+      return res.data as Basemap;
     } catch (error) {
       if ((error as { response?: { status?: number } }).response?.status === StatusCodes.NOT_FOUND) {
-        return false;
+        return undefined;
       }
       throw error;
     }
   }
 
-  private async resolveThumbnailForUpdate(
-    thumbnail: BasemapThumbnailInput,
-    currentId: string,
-    nextId: string,
-    ctx: IContext
-  ): Promise<BasemapThumbnailInput> {
+  private async resolveThumbnailForUpdate(input: BasemapInput, currentId: string, nextId: string, ctx: IContext): Promise<BasemapThumbnailInput> {
+    const { thumbnail } = input;
     const path = toManagedThumbnailPath(thumbnail.url, this.dataService.url);
     const keptFileCarriesTheOldId = path !== undefined && isThumbnailOf(path, currentId);
     const writesAFileNamedAfterTheNewId = DATA_URL_BASE64_PATTERN.test(thumbnail.url) || keptFileCarriesTheOldId;
@@ -307,27 +326,37 @@ export class BasemapManager {
       await this.assertDerivedIdIsFree(currentId, nextId, ctx);
     }
     if (nextId !== currentId && keptFileCarriesTheOldId) {
-      return this.copyThumbnailTo(thumbnail.url, nextId, ctx);
+      return this.copyThumbnailTo(thumbnail.url, { id: nextId, name: input.name }, ctx);
     }
     return this.resolveThumbnail(thumbnail, ctx, nextId);
   }
 
   private async assertDerivedIdIsFree(currentId: string, nextId: string, ctx: IContext): Promise<void> {
-    if (await this.basemapExists(nextId, ctx)) {
+    const occupant = await this.findBasemap(nextId, ctx);
+    if (occupant !== undefined) {
+      this.logger.warn(
+        `[BasemapManager][updateBasemap] refused - another basemap already has the set of layer sources this update would give, id: ${currentId}, conflicting id: ${nextId}`
+      );
       throw new Error(
-        `another basemap already has the set of layer sources this update would give basemap "${currentId}" (id "${nextId}") - basemap ids are derived from their layers, so edit or delete that basemap first`
+        `${describeBasemap(
+          occupant,
+          'another basemap'
+        )} already has the set of layer sources this update would give this basemap - edit or delete that basemap first`
       );
     }
   }
 
-  private async copyThumbnailTo(url: string, basemapId: string, ctx: IContext): Promise<BasemapThumbnailInput> {
+  private async copyThumbnailTo(url: string, basemap: Pick<Basemap, 'id' | 'name'>, ctx: IContext): Promise<BasemapThumbnailInput> {
     const res = await requestExecutor({ url, exposureType: this.dataService.exposureType }, 'GET', { responseType: 'arraybuffer' }, ctx);
     const sourcePath = toManagedThumbnailPath(url, this.dataService.url) ?? '';
     const extension = fileNameExtension(sourcePath.slice(`${THUMBNAIL_UPLOAD_PATH}/`.length));
     if (extension === undefined) {
-      throw new Error(`cannot copy the thumbnail "${url}" - its file name has no extension to keep the image format`);
+      this.logger.error(`[BasemapManager][updateBasemap] cannot copy the thumbnail "${url}" to id: ${basemap.id} - its file name has no extension`);
+      throw new Error(
+        `cannot copy the thumbnail of ${describeBasemap(basemap, 'the basemap')} - its file name has no extension to keep the image format`
+      );
     }
-    const copied = await this.uploadThumbnailBytes(Buffer.from(res.data as ArrayBuffer), extension, ctx, basemapId);
+    const copied = await this.uploadThumbnailBytes(Buffer.from(res.data as ArrayBuffer), extension, ctx, basemap.id);
     this.logger.info(`[BasemapManager][updateBasemap] copied the kept thumbnail "${url}" to "${copied.url}"`);
     return { url: copied.url };
   }
@@ -352,7 +381,8 @@ export class BasemapManager {
 
     const fileName = `${basemapId ?? randomUUID()}.${extension}`;
     const form = new FormData();
-    form.append('file', buffer, { filename: fileName, contentType: mimeTypes.lookup(fileName) || 'application/octet-stream' });
+    const mediaType = lookupMediaType(fileName);
+    form.append('file', buffer, { filename: fileName, contentType: mediaType === false ? 'application/octet-stream' : mediaType });
 
     await requestExecutor(
       { url: `${this.dataService.url}/pvc/upload?path=${encodeURIComponent(THUMBNAIL_UPLOAD_PATH)}`, exposureType: this.dataService.exposureType },

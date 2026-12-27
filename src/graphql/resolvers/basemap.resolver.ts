@@ -4,7 +4,7 @@ import { Logger } from '@map-colonies/js-logger';
 import { BasemapManager } from '../../common/basemap-manager/basemap-manager';
 import { Services } from '../../common/constants';
 import { IContext } from '../../common/interfaces';
-import { extractErrorMessage } from '../../utils';
+import { extractErrorMessage, stringifyObject } from '../../utils';
 import { Basemap, BasemapInput, BasemapThumbnail } from '../basemap';
 
 @Resolver()
@@ -32,7 +32,7 @@ export class BasemapResolver {
     try {
       return await this.basemapManager.getBasemap(id, ctx);
     } catch (err) {
-      this.logger.error(`[BasemapManager][basemap][ERROR] ${extractErrorMessage(err)}`);
+      this.logger.error(`[BasemapManager][basemap][ERROR] id: ${id} ${extractErrorMessage(err)}`);
       throw err;
     }
   }
@@ -42,7 +42,7 @@ export class BasemapResolver {
     try {
       return await this.basemapManager.createBasemap(data, ctx);
     } catch (err) {
-      this.logger.error(`[BasemapManager][createBasemap][ERROR] ${extractErrorMessage(err)}`);
+      this.logger.error(`[BasemapManager][createBasemap][ERROR] ${stringifyObject({ name: data.name })} ${extractErrorMessage(err)}`);
       throw err;
     }
   }
@@ -52,7 +52,7 @@ export class BasemapResolver {
     try {
       return await this.basemapManager.updateBasemap(id, data, ctx);
     } catch (err) {
-      this.logger.error(`[BasemapManager][updateBasemap][ERROR] ${extractErrorMessage(err)}`);
+      this.logger.error(`[BasemapManager][updateBasemap][ERROR] id: ${id}, ${stringifyObject({ name: data.name })} ${extractErrorMessage(err)}`);
       throw err;
     }
   }
@@ -72,7 +72,7 @@ export class BasemapResolver {
     try {
       return await this.basemapManager.deleteBasemap(id, ctx);
     } catch (err) {
-      this.logger.error(`[BasemapManager][deleteBasemap][ERROR] ${extractErrorMessage(err)}`);
+      this.logger.error(`[BasemapManager][deleteBasemap][ERROR] id: ${id} ${extractErrorMessage(err)}`);
       throw err;
     }
   }
